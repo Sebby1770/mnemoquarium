@@ -75,6 +75,9 @@ modules disagree the one that broke this file is wrong.
 | `src/glowfloor.js` | agent | `glowUniforms(garden), patchGlowFloor(material, uniforms, share)` — the garden's light landing on the ground, and the net of living threads below 150 m |
 | `src/sprig.js` | agent | `part, mergeParts, ribbon` — plant geometry with light, bend and shyness painted on every vertex |
 | `src/swarm.js` | agent | `Swarm` — `game.swarm`: schools of hundreds of small fish, one instanced draw each, moved in the vertex shader; `SCHOOLS`. Scenery: they cannot be caught or sold |
+| `src/canopy.js` | agent | `Canopy` — `game.sub.canopy`: the steel round the window, cut to fit wherever the page put the instruments; `windowOutline`, `fractures`, `crackLevel` are pure |
+| `src/scope.js` | agent | `Scope` — `game.hud.scope`: the sonar dial, which remembers the ground a ping touched and hears hunters all the time |
+| `src/ladder.js` | agent | `Ladder` — `game.hud.ladder`: the whole water column down the edge of the glass; `ladderAt(depth)` |
 
 ## The `game` object
 
@@ -364,9 +367,11 @@ thrust, Shift boosts while battery holds. Pointer lock is requested on click
 while `game.mode === "dive"` and released for panels. Quadratic drag, a small
 buoyancy pull toward neutral, camera shake from `game.vfx.shake`, hull damage on
 terrain contact scaled by impact speed, and continuous pressure damage below
-`stats.pressureRating` (warn first via `sub:pressure`). A first-person cockpit
-frame (a few dark struts and a window rim) sits in front of the camera so the
-player feels boxed in; keep it out of the crosshair.
+`stats.pressureRating` (warn first via `sub:pressure`). The cockpit
+is `canopy.js`: `hud.blocks()` measures the instrument panels in pixels and
+`sub.layoutCockpit()` cuts the window round them, so moving a panel in
+`styles.css` moves the steel behind it. It is drawn first and at the nearest
+depth there is, which means the sea behind the metal is never shaded.
 
 ### `hud.js` + `styles.css`
 ```js
@@ -390,7 +395,7 @@ compass-strip, compass-needle, zone-plate, readout-zone, readout-zone-blurb,
 credit-plate, readout-credits, warnings, gauges, gauge-hull, gauge-battery,
 gauge-cargo (each with .gauge-label/.gauge-track/.gauge-fill/.gauge-value),
 instruments, readout-depth, readout-speed, readout-rating, readout-floor,
-weapon-rack, sonar-note, log, toast, objective, hint-dock, panel-start,
+readout-noise, weapon-rack, scope-dial, scope, ladder, log, toast, objective, hint-dock, panel-start,
 start-form, start-phrase, start-begin, start-continue, start-roster,
 start-reset, panel-station, station-credits, station-tabs, station-market,
 market-summary, btn-sell-all, market-list, station-drydock, shop-list,

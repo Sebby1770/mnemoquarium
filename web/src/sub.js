@@ -9,6 +9,7 @@
    what a panel is. */
 
 import * as THREE from "three";
+import { Canopy } from "./canopy.js";
 import { SEA, SUB, HOTKEYS, zoneForDepth } from "./config.js";
 import { clamp, clamp01, damp, lerp, smoothstep, wrapAngle, TAU } from "./util.js";
 
@@ -46,7 +47,6 @@ const BUMP_THRESHOLD = 2.2;        // m/s under which a scrape is only a scrape
 const BUMP_COOLDOWN = 0.34;
 const PRESSURE_WARN = 0.88;        // fraction of the rating where the casing starts talking
 const PRESSURE_CLEAR = 0.80;       // hysteresis, so the warning does not stutter
-const COCKPIT_Z = 0.5;   // how far the window sits in front of the eye
 
 const DOCK_HOLD = 0.55;            // seconds of held E on the clamps
 const CARGO_TONS_PER_ITEM = 0.35;  // a netted thing plus its water
@@ -352,92 +352,11 @@ export class Submarine {
   }
 
   buildCockpit() {
-    /* A few dark shapes hung off the camera. The point is not detail, it is the
-       feeling of looking out of something. Everything stays clear of the middle
-       of the screen where the crosshair and the capture reticle live. */
     const cam = this.game.camera;
-    this.cockpit = new THREE.Group();
-    this.cockpit.name = "cockpit";
-    this.cockpit.renderOrder = 8;
-
-    const frameMat = new THREE.MeshStandardMaterial({
-      color: 0x0a1017,
-      roughness: 0.62,
-      metalness: 0.42,
-      fog: false,
-    });
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: 0x18242e,
-      roughness: 0.45,
-      metalness: 0.6,
-      fog: false,
-    });
-    this.disposables.push(frameMat, trimMat);
-
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    this.disposables.push(box);
-
-    const slab = (mat, sx, sy, sz, px, py, pz, rz) => {
-      const mesh = new THREE.Mesh(box, mat);
-      mesh.scale.set(sx, sy, sz);
-      mesh.position.set(px, py, pz);
-      if (rz) mesh.rotation.z = rz;
-      mesh.frustumCulled = false;
-      this.cockpit.add(mesh);
-      return mesh;
-    };
-
-    /* Window rim: top brow, two cheeks, a sill. These are laid out against the
-       actual frustum in layoutCockpit() rather than pinned to fixed numbers,
-       so the window frames whatever aspect the player's screen is instead of
-       eating a chunk of it on a wide monitor. */
-    this.frame = {
-      brow: slab(frameMat, 1, 0.12, 0.10, 0, 0, -COCKPIT_Z),
-      left: slab(frameMat, 0.13, 1, 0.10, 0, 0, -COCKPIT_Z),
-      right: slab(frameMat, 0.13, 1, 0.10, 0, 0, -COCKPIT_Z),
-      sill: slab(frameMat, 1, 0.09, 0.13, 0, 0, -COCKPIT_Z),
-      strutL: slab(trimMat, 0.03, 0.22, 0.03, 0, 0, -COCKPIT_Z + 0.03, 0.72),
-      strutR: slab(trimMat, 0.03, 0.22, 0.03, 0, 0, -COCKPIT_Z + 0.03, -0.72),
-      lip: slab(trimMat, 1.1, 0.08, 0.26, 0, 0, -0.36, 0),
-    };
-    const lipMat = new THREE.MeshBasicMaterial({
-      color: 0x2a6c7f,
-      transparent: true,
-      opacity: 0.5,
-      fog: false,
-    });
-    this.disposables.push(lipMat);
-    this.frame.lipEdge = slab(lipMat, 1.0, 0.011, 0.011, 0, 0, -COCKPIT_Z + 0.03, 0);
-
-    /* Two lamps on the lip. They are the only piece of HUD that is actually in
-       the world, and they are the first thing you notice going wrong. */
-    this.hullLampMat = new THREE.MeshBasicMaterial({ color: 0x6fe3a0, fog: false });
-    this.cellLampMat = new THREE.MeshBasicMaterial({ color: 0x63b6ff, fog: false });
-    this.disposables.push(this.hullLampMat, this.cellLampMat);
-    this.frame.hullLamp = slab(this.hullLampMat, 0.032, 0.014, 0.01, 0, 0, -COCKPIT_Z + 0.06, 0);
-    this.frame.cellLamp = slab(this.cellLampMat, 0.032, 0.014, 0.01, 0, 0, -COCKPIT_Z + 0.06, 0);
-
-    /* Glass. Two long additive smears rather than a full pane, so the view does
-       not wash out but the window still has a surface. */
-    const glassGeom = new THREE.PlaneGeometry(1, 1);
-    this.disposables.push(glassGeom);
-    const glassMat = new THREE.MeshBasicMaterial({
-      color: 0x9fd8e6,
-      transparent: true,
-      opacity: 0.05,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false,
-    });
-    this.disposables.push(glassMat);
-    /* Held so updateCockpit() can fade it: an additive smear is invisible over
-       a bright shelf and reads as a grey bar in the abyss, because there is no
-       daylight down there for the glass to catch. */
-    this.glassMat = glassMat;
-    /* The glass used to carry two long additive smears. Against the sky, and
-       even at twelve metres, they read as white bars across the view rather
-       than as glass, so they are gone; the frame alone says "window". */
-
+    this.canopy = new Canopy(this.game);
+    this.cockpit = this.canopy.group;
+    this.hullLampMat = this.canopy.hullLamp.material;
+    this.cellLampMat = this.canopy.cellLamp.material;
     if (cam) {
       cam.add(this.cockpit);
       cam.add(this.cabinGlow);
@@ -451,42 +370,12 @@ export class Submarine {
   /* input                                                                  */
   /* ====================================================================== */
 
-  /* Fit the window to the frustum. Everything sits just outside the visible
-     edge, so the frame reads as a window rather than as a letterbox, and a
-     wider screen genuinely shows more sea instead of more cockpit. */
+  /* Cut the window to the screen, and to wherever the page has put the
+     instruments. Costs a rebuild only when one of those has moved. */
   layoutCockpit() {
-    const cam = this.game.camera;
-    const f = this.frame;
-    if (!cam || !cam.isPerspectiveCamera || !f) return;
-
-    const halfH = Math.tan((cam.fov * Math.PI) / 360) * COCKPIT_Z;
-    const halfW = halfH * Math.max(0.5, cam.aspect);
-
-    // A hair of overlap so no sliver of scene leaks past the frame edge.
-    const bite = 0.015;
-    const spanW = halfW * 2 + 0.6;
-    const spanH = halfH * 2 + 0.6;
-
-    f.brow.scale.x = spanW;
-    f.brow.position.set(0, halfH + f.brow.scale.y / 2 - bite, -COCKPIT_Z);
-    f.sill.scale.x = spanW;
-    f.sill.position.set(0, -halfH - f.sill.scale.y / 2 + bite, -COCKPIT_Z);
-    f.left.scale.y = spanH;
-    f.left.position.set(-halfW - f.left.scale.x / 2 + bite, 0, -COCKPIT_Z);
-    f.right.scale.y = spanH;
-    f.right.position.set(halfW + f.right.scale.x / 2 - bite, 0, -COCKPIT_Z);
-
-    // Struts clip only the extreme corners now, well clear of the reticle.
-    f.strutL.position.set(-halfW + 0.10, halfH - 0.07, -COCKPIT_Z + 0.03);
-    f.strutR.position.set(halfW - 0.10, halfH - 0.07, -COCKPIT_Z + 0.03);
-
-    const lipW = Math.min(spanW * 0.72, halfW * 1.5);
-    f.lip.scale.x = lipW;
-    f.lip.position.set(0, -halfH - 0.035, -0.36);
-    f.lipEdge.scale.x = lipW * 0.9;
-    f.lipEdge.position.set(0, -halfH + 0.008, -COCKPIT_Z + 0.03);
-    f.hullLamp.position.set(-lipW * 0.17, -halfH - 0.028, -COCKPIT_Z + 0.06);
-    f.cellLamp.position.set(-lipW * 0.11, -halfH - 0.028, -COCKPIT_Z + 0.06);
+    const hud = this.game.hud;
+    this.canopy.layout(this.game.camera, window.innerWidth, Math.max(1, window.innerHeight),
+      hud && hud.blocks ? hud.blocks() : null);
   }
 
   bindInput() {
@@ -974,7 +863,7 @@ export class Submarine {
     this.updatePower(dt, flying);
     if (flying) this.updatePressure(dt);
     this.updateReadouts(dt);
-    this.updateCockpit();
+    this.updateCockpit(dt);
     this.updateBeams();
     this.updateCamera(dt);
 
@@ -1351,17 +1240,9 @@ export class Submarine {
     }
   }
 
-  updateCockpit() {
-    if (this.glassMat) {
-      // Sunlight is gone by the twilight, and so is the reflection.
-      const daylight = 1 - clamp01(this.depth / 240);
-      /* In air the glass is dry and the sky is bright enough that any smear
-         reads as a white bar across the view, so it all but disappears. */
-      const inAir = this.game.sky && this.game.sky.above ? 1 : 0;
-      this.glassMat.opacity = (0.004 + 0.03 * daylight * daylight) * (1 - inAir * 0.9);
-    }
-    // Two lamps on the lip: green, amber, red. Read them out of the corner of
-    // your eye and you will know before the gauges tell you.
+  updateCockpit(dt) {
+    // Two lamps by the gauges: green, amber, red. Read them out of the corner
+    // of your eye and you will know before the numbers tell you.
     const hullFrac = clamp01(this.hull / Math.max(1, this.hullMax));
     const cellFrac = clamp01(this.battery / Math.max(1, this.batteryMax));
     lampColor(hullFrac, this.hullLampMat.color);
@@ -1373,6 +1254,24 @@ export class Submarine {
     if (cellFrac < 0.15) {
       this.cellLampMat.color.multiplyScalar(0.4 + Math.random() * 0.6);
     }
+
+    /* The alarm is a light on the metal, not a message: past the casing's
+       rating, or with a third of the hull left, the window rim breathes red. */
+    const over = this.depth > (this.stats.pressureRating || Infinity);
+    const bad = !this.docked && (hullFrac < 0.3 || over);
+    this.alarm = damp(this.alarm || 0, bad ? 1 : 0, 3, dt);
+    const breath = 0.5 + 0.5 * Math.sin(this.time * 4.2);
+    // With the cell dead the panel goes with it, and there is only the red.
+    this.cabin = damp(this.cabin == null ? 1 : this.cabin, cellFrac > 0.004 ? 1 : 0.12, 5, dt);
+    this.cabinGlow.intensity = 1.5 * this.cabin * (1 - this.alarm * 0.35 * breath);
+    const fog = this.game.scene.fog;
+    this.canopy.update(dt, {
+      cabin: this.cabin,
+      hull: hullFrac,
+      alarm: this.alarm * breath * 0.5,
+      sea: fog && fog.color,
+      accent: this.game.hud && this.game.hud.accent,
+    });
   }
 
   updateCamera(dt) {
@@ -1408,7 +1307,7 @@ export class Submarine {
         cam.fov = next;
         // The window is fitted to the frustum, so a boost that widens the view
         // has to widen the window with it.
-        this.layoutCockpit();
+        this.canopy.fit(cam);
         cam.updateProjectionMatrix();
       }
     }
@@ -1448,6 +1347,7 @@ export class Submarine {
       }
     }
 
+    this.canopy.dispose();
     if (this.object.parent) this.object.parent.remove(this.object);
     for (const item of this.disposables) {
       if (item && typeof item.dispose === "function") item.dispose();

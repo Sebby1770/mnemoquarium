@@ -34,6 +34,8 @@ import {
 } from "./progression.js";
 import { bearingOf, compassPoint, formatRange } from "./nav.js";
 import { AMBIENT_KINDS } from "./ambient.js";
+import { Ladder } from "./ladder.js";
+import { Scope } from "./scope.js";
 import { STAMPS, STAMP_LABELS, codexProgress, deepMark, recommendedRefit, stampsFor } from "./goals.js";
 
 /* Scratch, hoisted so the per-frame loops never allocate. */
@@ -141,6 +143,7 @@ export class HUD {
     this.offs = [];
     this.timers = [];
     this.made = [];        // nodes this module created, for dispose()
+    this.accent = new THREE.Color(0x7ee0d0);
 
     this.cacheElements();
     this.buildCompass();
@@ -176,7 +179,7 @@ export class HUD {
     this.viewH = window.innerHeight || 720;
     this.compassWidth = 0;
 
-    this.onResize = () => this.measure();
+    this.onResize = () => this.recut();
     this.onKeyDown = (ev) => this.handleKey(ev, true);
     this.onKeyUp = (ev) => this.handleKey(ev, false);
     this.onBlur = () => this.setCargoOpen(false);
@@ -237,9 +240,15 @@ export class HUD {
     this.readoutSpeed = pick("readout-speed");
     this.readoutRating = pick("readout-rating");
     this.readoutFloor = pick("readout-floor");
+    this.readoutNoise = pick("readout-noise");
 
     this.weaponRack = pick("weapon-rack");
-    this.sonarNote = pick("sonar-note");
+    this.topbar = pick("topbar");
+    this.gaugeBlock = pick("gauges");
+    this.instruments = pick("instruments");
+    this.scopeDial = pick("scope-dial");
+    this.scope = new Scope(this.game, pick("scope"));
+    this.ladder = new Ladder(pick("ladder"));
     this.logList = pick("log");
     this.toastNode = pick("toast");
     this.objective = pick("objective");
@@ -383,6 +392,55 @@ export class HUD {
     this.viewW = window.innerWidth || 1280;
     this.viewH = window.innerHeight || 720;
     this.compassWidth = this.compass.clientWidth || 280;
+    this.scope.resize();
+    // The part of the screen that is window, for marks that ride its edge.
+    const top = this.topbar.getBoundingClientRect();
+    const rack = this.weaponRack.getBoundingClientRect();
+    const dial = this.scopeDial.clientWidth > 0;
+    this.pane = {
+      dial,
+      x0: 34,
+      x1: this.viewW - 34,
+      y0: Math.max(26, top.bottom + 26),
+      y1: this.viewH - (dial && rack.height ? this.viewH - rack.top + 40 : 26),
+    };
+  }
+
+  /* The panels have moved: measure them again and cut the window to match. */
+  recut() {
+    this.measure();
+    if (this.sub && this.sub.layoutCockpit) this.sub.layoutCockpit();
+  }
+
+  /* Where the instruments are, in pixels, for the canopy to be built round.
+     A small screen or a pair of thumbs has no scope — styles.css decides — and
+     gets a plain window instead. */
+  blocks() {
+    const h = window.innerHeight;
+    if (!this.scopeDial.clientWidth) return null;
+    const box = (node) => {
+      const r = node.getBoundingClientRect();
+      return r.width > 8 && r.height > 8
+        ? { x0: Math.round(r.left), x1: Math.round(r.right), y0: Math.round(r.top), y1: Math.round(r.bottom) }
+        : null;
+    };
+    const top = box(this.topbar);
+    const left = box(this.gaugeBlock);
+    const right = box(this.instruments);
+    const rack = box(this.weaponRack);
+    const dial = box(this.scopeDial);
+    const rows = [this.gauges.hull.root, this.gauges.battery.root].map(box);
+    const lip = 16;            // metal showing between the glass and a panel
+    const deck = [rack, dial && !rack ? { y0: h - 60 } : null].filter(Boolean).map((b) => b.y0 - lip);
+    return {
+      hood: top && { x0: top.x0 - 24, x1: top.x1 + 24, y: top.y1 + 14 },
+      left: left && { x: left.x1 + 30, y: left.y0 - lip },
+      right: right && { x: right.x0 - lip, y: right.y0 - lip },
+      deck: deck.length ? deck[0] : null,
+      scope: dial && { x: (dial.x0 + dial.x1) / 2, y: (dial.y0 + dial.y1) / 2, r: (dial.x1 - dial.x0) / 2 + 14 },
+      lamps: rows.every(Boolean) ? rows.map((r) => ({ x: r.x1 + 15, y: (r.y0 + r.y1) / 2 })) : null,
+      keep: [top, left, right, rack, dial].filter(Boolean),
+    };
   }
 
   // -------------------------------------------------------------- wiring --
@@ -542,6 +600,13 @@ export class HUD {
     document.body.dataset.zone = zone.id;
     this.readoutZone.textContent = zone.name;
     this.readoutZoneBlurb.textContent = zone.blurb || "";
+    // The band's colour, for the two things that are drawn and not styled.
+    const css = getComputedStyle(document.body).getPropertyValue("--accent").trim();
+    if (/^#[0-9a-f]{6}$/i.test(css)) {
+      this.accent.set(css);
+      const n = parseInt(css.slice(1), 16);
+      this.scope.setAccent(`${n >> 16}, ${(n >> 8) & 255}, ${n & 255}`);
+    }
   }
 
   markThreat(creature, seconds, kind) {
@@ -607,6 +672,8 @@ export class HUD {
     const reach = Number(range) || (this.game.stats && this.game.stats.sonarRange) || SUB.sonarRangeBase;
     this.sonarSpan = Math.max(0.5, (this.game.stats && this.game.stats.sonarCooldown) || SUB.sonarCooldownBase);
     this.sonarReady = this.sonarSpan;
+    this.setAttr(this.scopeDial, "sonarState", "charging", "state");
+    this.scope.ping(reach);
     this.paintContacts(reach);
   }
 
@@ -642,7 +709,8 @@ export class HUD {
 
     if (this.sonarReady > 0) {
       this.sonarReady = Math.max(0, this.sonarReady - step);
-      this.updateSonarNote();
+      this.scope.charge = this.sonarSpan > 0 ? 1 - this.sonarReady / this.sonarSpan : 1;
+      if (this.sonarReady <= 0) this.setAttr(this.scopeDial, "sonarState", "ready", "state");
     }
 
     const diving = this.mode === "dive" || this.mode === "paused";
@@ -657,6 +725,7 @@ export class HUD {
     this.updateWeapons();
     this.updateCrosshair(step);
     this.updateContacts(step);
+    this.scope.update(step);
 
     this.slowTimer -= step;
     if (this.slowTimer <= 0) {
@@ -692,8 +761,29 @@ export class HUD {
     const zone = this.world.zoneAtPosition(pos);
     this.applyZone(zone);
 
+    // How much further off than usual the hunters can hear you. See
+    // creatures.js: a shot carries, a boost carries, and so does plain speed.
+    const loud = (Number(this.creatures.noise) || 0) * 22 + (Number(sub.speed) || 0) * 1.4;
+    const noise = loud < 5 ? "still" : loud < 16 ? "low" : loud < 34 ? "heard" : "loud";
+    this.setText(this.readoutNoise, "noise", noise);
+    this.setAttr(this.readoutNoise, "noiseState", loud < 16 ? "ok" : loud < 34 ? "low" : "critical");
+
     this.updateWarnings(floorDepth);
     this.updateObjective();
+    this.ladder.update({
+      depth: sub.depth,
+      rating,
+      floor: floorDepth,
+      deepest: (this.game.profile && this.game.profile.stats && this.game.profile.stats.deepest) || 0,
+      echoes: this.game.story ? this.game.story.marks() : null,
+    });
+
+    // The first touch puts the panels away, and the window has to follow.
+    const hands = document.body.dataset.input || "";
+    if (hands !== this.last.hands) {
+      this.last.hands = hands;
+      this.recut();
+    }
   }
 
   updateGauges() {
@@ -704,18 +794,18 @@ export class HUD {
     const hullMax = Math.max(1, sub.hullMax || SUB.hullBase);
     const hullT = clamp01(sub.hull / hullMax);
     this.writeGauge("hull", hullT, String(Math.max(0, Math.round(sub.hull))),
-      hullT < 0.25 ? "crit" : hullT < 0.5 ? "warn" : "ok");
+      hullT < 0.25 ? "critical" : hullT < 0.5 ? "low" : "ok");
 
     const cellMax = Math.max(1, sub.batteryMax || SUB.batteryBase);
     const cellT = clamp01(sub.battery / cellMax);
     this.writeGauge("battery", cellT, String(Math.max(0, Math.round(sub.battery))),
-      cellT < 0.12 ? "crit" : cellT < 0.3 ? "warn" : "ok");
+      cellT < 0.12 ? "critical" : cellT < 0.3 ? "low" : "ok");
 
     const slots = Math.max(1, Math.round(Number(stats.cargoSlots) || SUB.cargoSlotsBase));
     const held = profile.cargo ? profile.cargo.length : 0;
     const holdT = clamp01(held / slots);
     this.writeGauge("cargo", holdT, `${held}/${slots}`,
-      held >= slots ? "full" : holdT > 0.75 ? "warn" : "ok");
+      held >= slots ? "full" : holdT > 0.75 ? "low" : "ok");
   }
 
   writeGauge(key, t, value, level) {
@@ -727,7 +817,7 @@ export class HUD {
       g.fill.style.transform = `scaleX(${q.toFixed(3)})`;
     }
     this.setText(g.value, `${key}V`, value);
-    this.setAttr(g.root, `${key}L`, level, "level");
+    this.setAttr(g.root, `${key}L`, level);
   }
 
   updateInstruments() {
@@ -833,6 +923,8 @@ export class HUD {
       return { node, ammo, ammoText: "", active: null, cool: -1, empty: null };
     });
     this.weaponRack.replaceChildren(frag);
+    // Now there is a rack to build the console round.
+    this.recut();
   }
 
   updateCrosshair(dt) {
@@ -993,7 +1085,7 @@ export class HUD {
     const camera = this.camera;
     const vw = this.viewW;
     const vh = this.viewH;
-    const margin = 26;
+    const pane = this.pane;
     let used = 0;
 
     for (let i = list.length - 1; i >= 0; i -= 1) {
@@ -1016,14 +1108,19 @@ export class HUD {
       let y = _proj.y;
       const behind = _proj.z > 1;
       if (behind) { x = -x; y = -y; }
-      let off = behind || Math.abs(x) > 1 || Math.abs(y) > 1;
+      const off = behind || Math.abs(x) > 1 || Math.abs(y) > 1;
       if (off) {
         const m = Math.max(Math.abs(x), Math.abs(y)) || 1;
         x /= m;
         y /= m;
       }
-      const px = clamp((x * 0.5 + 0.5) * vw, margin, vw - margin);
-      const py = clamp((-y * 0.5 + 0.5) * vh, margin, vh - margin);
+      const sx = (x * 0.5 + 0.5) * vw;
+      const sy = (-y * 0.5 + 0.5) * vh;
+      const px = clamp(sx, pane.x0, pane.x1);
+      const py = clamp(sy, pane.y0, pane.y1);
+      // The scope has everything that is out of the window. Only what hunts you
+      // is worth a second mark on the edge of the glass.
+      if (pane.dial && c.kind === "fish" && (off || px !== sx || py !== sy)) continue;
 
       const slot = this.contactPool[used];
       used += 1;
@@ -1150,19 +1247,6 @@ export class HUD {
     const text = formatCredits(this.creditsShown);
     this.setText(this.readoutCredits, "credits", text);
     if (this.mode === "station") this.setText(this.stationCredits, "stationCredits", text);
-  }
-
-  updateSonarNote() {
-    if (this.sonarSpan <= 0) return;
-    const left = this.sonarReady;
-    const text = left > 0 ? `sonar · ${left.toFixed(1)}` : "sonar · ready";
-    this.setText(this.sonarNote, "sonar", text);
-    const t = Math.round(clamp01(1 - left / this.sonarSpan) * 40) / 40;
-    if (this.last.sonarT !== t) {
-      this.last.sonarT = t;
-      this.sonarNote.style.setProperty("--charge", t.toFixed(2));
-    }
-    this.setAttr(this.sonarNote, "sonarState", left > 0 ? "charging" : "ready", "state");
   }
 
   /* Place the goal's diamond on the compass tape the same way the needle is
@@ -1315,7 +1399,7 @@ export class HUD {
     }
     if (mode === "dead") this.writeDeath();
     if (mode === "dive") {
-      this.measure();
+      this.recut();
       for (const line of this.logLines) {
         if (line.unseen) {
           line.unseen = false;
@@ -1844,6 +1928,7 @@ export class HUD {
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onBlur);
 
+    this.scope.dispose();
     for (const node of this.made) node.remove();
     this.made.length = 0;
 

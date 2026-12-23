@@ -88,14 +88,19 @@
 
       <section id="instruments">
         <div class="instrument"><span class="label">depth</span><strong id="readout-depth">0 m</strong></div>
-        <div class="instrument"><span class="label">speed</span><strong id="readout-speed">0.0</strong></div>
         <div class="instrument"><span class="label">rated</span><strong id="readout-rating">140 m</strong></div>
         <div class="instrument"><span class="label">floor</span><strong id="readout-floor">— m</strong></div>
+        <div class="instrument"><span class="label">speed</span><strong id="readout-speed">0.0</strong></div>
+        <div class="instrument"><span class="label">noise</span><strong id="readout-noise">still</strong></div>
       </section>
 
       <section id="weapon-rack"></section>
 
-      <div id="sonar-note"></div>
+      <div id="scope-dial" aria-hidden="true">
+        <canvas id="scope" width="248" height="248"></canvas>
+        <kbd>R</kbd>
+      </div>
+      <div id="ladder" aria-hidden="true"></div>
       <ul id="log" class="log"></ul>
       <div id="toast"></div>
       <div id="objective"></div>
