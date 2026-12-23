@@ -244,6 +244,28 @@ function migrateStory(raw) {
   };
 }
 
+/* The slips on the notice board. contracts.js decides whether one still means
+   anything in this sea; this only makes sure it is made of plain numbers. */
+function migrateBoard(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  const word = (v) => (typeof v === "string" && /^[a-z]{2,16}$/.test(v) ? v : "");
+  return {
+    slips: (Array.isArray(src.slips) ? src.slips : []).slice(0, 3).map((s) => (isPlainObject(s) && word(s.kind) ? {
+      kind: word(s.kind),
+      target: Number.isInteger(s.target) ? int(s.target, 0, 0, 255) : word(s.target) || null,
+      need: int(s.need, 1, 1, 5000),
+      mark: int(s.mark, 0, 0, 100000),
+      fee: int(s.fee, 0, 0, 20000),
+      note: int(s.note, 0, 0, 9),
+      taken: s.taken ? 1 : 0,
+      progress: Math.max(0, Math.min(5000, num(s.progress, 0))),
+    } : null)),
+    serial: int(src.serial, 0, 0, 9999999),
+    paid: int(src.paid, 0, 0, 999999),
+    at: int(src.at, 0, 0, 1e9),
+  };
+}
+
 /* The logbook block: what the game has already taught you, and how far along
    the goal chain you are. Teaching used to live in memory, so every session —
    Continue included — replayed the whole tutorial. Ids are short and plain so
@@ -322,6 +344,7 @@ export function newProfile(phrase, seed) {
     settings: { sound: false, soundSet: false, volume: 0.35, invertY: false, sensitivity: 1, quality: "auto" },
     log: { taught: [], chain: 0, codex: {} },
     story: { found: [], heard: [], door: 0 },
+    board: { slips: [], serial: 0, paid: 0, at: 0 },
     updated: now(),
   };
 }
@@ -354,6 +377,7 @@ export function migrate(raw) {
   profile.settings = migrateSettings(src.settings);
   profile.log = migrateLog(src.log);
   profile.story = migrateStory(src.story);
+  profile.board = migrateBoard(src.board);
   profile.updated = int(src.updated, 0, 0, Number.MAX_SAFE_INTEGER);
 
   return profile;

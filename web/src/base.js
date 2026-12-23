@@ -431,6 +431,7 @@ export class Base {
     this._terminal("drydock", "SHIPYARD", "refit the boat", 9.3, -1.6, -Math.PI / 2 + 0.35);
     this._terminal("armoury", "ARMOURY", "torpedoes · resupply", -9.8, 5.8, Math.PI * .65);
     this._terminal("log", "MANIFEST", "the record", 4.6, -18.9, 0.2);
+    this._terminal("board", "NOTICES", "paid work", -10.6, -1.4, Math.PI / 2);
     // The hatch: stand in the railing gap and look at the boat.
     this.items.push({ id: "hatch", label: "Board submarine · walk inside", x: 0.6, z: -2.4, reach: 2.4 });
     const hatchSign = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture("HATCH", "walk inside"), transparent: true }));

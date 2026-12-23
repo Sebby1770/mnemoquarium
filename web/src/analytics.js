@@ -85,6 +85,7 @@ export function attachAnalytics(game) {
     // How far people get with the story: which one, never what it said.
     game.bus.on("story:word", (e) => track(`word-${(e && Number(e.found)) || 0}`)),
     game.bus.on("story:door", () => track("door")),
+    game.bus.on("contract:paid", (e) => track(`contract-${(e && e.kind) || "?"}`)),
     game.bus.on("sub:zone", () => {
       const depth = game.sub ? game.sub.depth : 0;
       for (const mark of DEPTH_MARKS) {

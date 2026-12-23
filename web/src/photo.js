@@ -205,7 +205,35 @@ export class PhotoMode {
     const game = this.game;
     if (!this.active || this.previewing) return;
     game.requestCapture((source) => this._compose(source));
+    // Somebody may have asked for a picture of this.
+    if (game.mode === "dive") game.bus.emit("photo:taken", { subjects: this.subjects() });
     if (game.audio) game.audio.sfx("sonar");
+  }
+
+  /* What is in the picture, by id: in the frame, near enough to tell what it
+     is, and not on the far side of a hill. */
+  subjects() {
+    const { camera, creatures, ambient, world } = this.game;
+    const eye = camera.getWorldPosition(camera.position.clone());
+    const at = eye.clone();
+    const caught = (p, reach) => {
+      if (p.distanceTo(eye) > reach) return false;
+      at.copy(p).project(camera);
+      if (at.z > 1 || Math.abs(at.x) > 0.94 || Math.abs(at.y) > 0.94) return false;
+      for (let t = 0.15; t < 1; t += 0.15) {
+        at.lerpVectors(eye, p, t);
+        if (world.heightAt(at.x, at.z) > at.y) return false;
+      }
+      return true;
+    };
+    const out = new Set();
+    for (const kind of ambient.kinds) {
+      if (kind.animals.some((a) => a.alive && caught(a.position, (kind.spec.clearance ? 60 : 26) + a.scale * 2))) out.add(kind.id);
+    }
+    for (const c of creatures.all) {
+      if (c.alive && !c.buried && caught(c.position, 36 + c.type.length)) out.add(c.type.id);
+    }
+    return [...out];
   }
 
   _compose(source) {

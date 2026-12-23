@@ -322,6 +322,7 @@ export class HUD {
       armoury: pick("station-armoury"),
       market: pick("station-market"),
       drydock: pick("station-drydock"),
+      board: pick("station-board"),
       log: pick("station-log"),
     };
   }
@@ -494,6 +495,10 @@ export class HUD {
     on("economy:sold", () => {
       this.refreshCargo();
       this.refreshStation();
+    });
+    on("contract:changed", () => {
+      this.refreshCargo();
+      if (this.mode === "station") this.refreshBoard();
     });
     on("economy:credits", (p) => this.onCredits(p));
     on("economy:upgrade", () => {
@@ -1446,7 +1451,7 @@ export class HUD {
   }
 
   openService(name) {
-    if (!this.game.sub.docked || !["market", "shipyard", "armoury", "log"].includes(name)) return;
+    if (!this.game.sub.docked || !["market", "shipyard", "armoury", "board", "log"].includes(name)) return;
     this.game.stationService = name;
     this.game.setMode("station");
     this.selectTab(name);
@@ -1471,6 +1476,7 @@ export class HUD {
       market: ["Exchange", "Sell your catch. Refit across the pool at the Shipyard; buy torpedoes at the Armoury."],
       shipyard: ["Shipyard", "Engineering & refit · select a system, inspect the next mark, then install."],
       armoury: ["Armoury", "Ordnance & resupply · ammunition for your fitted launch tubes."],
+      board: ["Notices", "Paid work, three slips at a time. Take what you like; the Hull pays when you are back on the clamps."],
       log: ["Research archive", "Your boat, your discoveries, and the life of this sea."],
     }[tab];
     document.getElementById("service-title").textContent = info[0];
@@ -1486,7 +1492,52 @@ export class HUD {
     }
   }
 
+  /* The board by the exchange: three slips of paper, pinned. */
+  refreshBoard() {
+    const board = this.game.board;
+    if (!board) return;
+    const frag = document.createDocumentFragment();
+    board.slips.forEach((slip, i) => {
+      const card = elem("article", "slip");
+      if (!slip) {
+        card.dataset.state = "bare";
+        card.appendChild(elem("p", "slip-note", "a bare pin. something will be on it when you have been out."));
+        frag.appendChild(card);
+        return;
+      }
+      const say = board.describe(slip);
+      card.dataset.state = slip.taken ? "taken" : "up";
+      const button = elem("button", slip.taken ? null : "primary", slip.taken ? "Hand it back" : "Take it");
+      button.type = "button";
+      button.setAttribute("aria-label", `${button.textContent}: ${say.title}`);
+      button.addEventListener("click", () => (slip.taken ? board.handBack(i) : board.take(i)));
+      const foot = elem("div", "slip-foot");
+      foot.append(button, elem("span", "slip-standing", slip.taken ? say.standing : ""));
+      card.append(elem("strong", "slip-fee", `${formatCredits(slip.fee)} cr`), elem("h3", null, say.title),
+        elem("p", "slip-ask", say.ask), elem("p", "slip-note", say.note), foot);
+      frag.appendChild(card);
+    });
+    this.tabBodies.board.firstElementChild.replaceChildren(frag);
+  }
+
+  /* Jobs in hand, at the top of the hold: where you look when you wonder what
+     you came down here for. */
+  jobRows(frag) {
+    const board = this.game.board;
+    for (const slip of board ? board.taken() : []) {
+      const say = board.describe(slip);
+      const row = elem("div", "row job-row");
+      const main = elem("div", "row-main");
+      main.append(elem("strong", null, say.title), elem("span", "row-sub", say.ask));
+      const tail = elem("div", "row-tail");
+      tail.append(elem("span", "row-rarity", say.standing), elem("span", "money", formatCredits(slip.fee)));
+      row.append(elem("span", "row-glyph", say.done ? "✓" : "›"), main, tail);
+      frag.appendChild(row);
+    }
+  }
+
   refreshStation() {
+    this.refreshBoard();
     this.refreshArmoury();
     this.refreshMarket();
     this.refreshDrydock();
@@ -1734,7 +1785,9 @@ export class HUD {
         `${cargo.length} aboard · ${formatCredits(total)} credits if you live to sell it`);
       frag.insertBefore(head, frag.firstChild);
     }
-    this.cargoList.replaceChildren(frag);
+    const jobs = document.createDocumentFragment();
+    this.jobRows(jobs);
+    this.cargoList.replaceChildren(jobs, frag);
     if (this.mode === "station") this.refreshMarket();
   }
 
@@ -1901,7 +1954,7 @@ export class HUD {
     profile.cargo = [];
     if (profile.stats) profile.stats.fishSold = (profile.stats.fishSold || 0) + fish;
     game.addCredits(credits, "market");
-    this.bus.emit("economy:sold", { credits, items });
+    this.bus.emit("economy:sold", { credits, items, goods: cargo });
     this.bus.emit("profile:changed", {});
     game.persist();
     this.refreshStation();

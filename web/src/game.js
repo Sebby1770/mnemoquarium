@@ -22,6 +22,7 @@ import { Landmarks } from "./landmarks.js";
 import { SkyAndSea } from "./sky.js";
 import { PostFX } from "./post.js";
 import { HUD } from "./hud.js";
+import { Board } from "./board.js";
 import { Chart } from "./chart.js";
 import { ResolutionGovernor, pixelRatioFor } from "./quality.js";
 import { InputDevices } from "./input.js";
@@ -123,6 +124,7 @@ export class Game {
     this.story = new Story(this);
     // After the HUD, which reads it for the objective line and the compass.
     this.logbook = new Logbook(this);
+    this.board = new Board(this);
     this.chart = new Chart(this);
     this.input = new InputDevices(this);
     // The inside of the Hull: its own scene, drawn while you are aboard.
@@ -271,6 +273,7 @@ export class Game {
     this.plankton.update(dt);
     this.audio.update(dt);
     this.logbook.update(dt);
+    this.board.update(dt);
     this.hud.update(dt);
     this.chart.update(dt);
     this.base.update(dt);
@@ -459,7 +462,7 @@ export class Game {
     this.profile.stats.fishSold = (this.profile.stats.fishSold || 0) + fish;
     this.addCredits(credits, "market");
 
-    this.bus.emit("economy:sold", { credits, items });
+    this.bus.emit("economy:sold", { credits, items, goods: cargo });
     this.bus.emit("profile:changed", {});
     if (this.audio) this.audio.sfx("sell");
     this.log(`the Hull takes all ${items} and pays ${formatCredits(credits)}. the best of it was ${best.name}.`, "good");
@@ -484,7 +487,7 @@ export class Game {
       this.profile.stats.fishSold = (this.profile.stats.fishSold || 0) + 1;
     }
     this.addCredits(credits, "market");
-    this.bus.emit("economy:sold", { credits, items: 1 });
+    this.bus.emit("economy:sold", { credits, items: 1, goods: [item] });
     this.bus.emit("profile:changed", {});
     if (this.audio) this.audio.sfx("sell");
     this._teachDrydock();
@@ -700,7 +703,7 @@ export class Game {
     window.removeEventListener("keydown", this._onCabinKey);
 
     if (this.offAnalytics) this.offAnalytics();
-    for (const system of [this.workshop, this.photo, this.base, this.input, this.chart, this.logbook, this.story, this.hud, this.audio, this.combat, this.swarm, this.ambient, this.landmarks, this.creatures, this.fish, this.sub, this.garden, this.plankton, this.vfx, this.world, this.sky, this.water, this.post, this.ecology]) {
+    for (const system of [this.workshop, this.photo, this.base, this.input, this.chart, this.board, this.logbook, this.story, this.hud, this.audio, this.combat, this.swarm, this.ambient, this.landmarks, this.creatures, this.fish, this.sub, this.garden, this.plankton, this.vfx, this.world, this.sky, this.water, this.post, this.ecology]) {
       try {
         if (system && system.dispose) system.dispose();
       } catch (err) {

@@ -84,6 +84,8 @@ modules disagree the one that broke this file is wrong.
 | `src/lettering.js` | agent | `Lettering` — a word or a line drawn as a cloud of points that gathers and lets go |
 | `src/door.js` | agent | `Door, DOOR, frameGeometry` — the door on the floor of The Forgetting. Its light is painted, not a light: the light count never changes |
 | `src/passage.js` | agent | `Passage` — what is on the other side: its own scene and camera, drawn in mode "ending". Skippable, and has a still version for reduced motion |
+| `src/contracts.js` | agent | `writeSlip, readable, wording, standing, advance, complete, KINDS, SLOTS` — paid work as plain data: what a slip can ask for, what it pays, and what it makes of an event. Pure |
+| `src/board.js` | agent | `Board` — `game.board`: the three slips up today, the ones you took, and paying for them on the clamps. Listens to the bus; kept in `profile.board` |
 
 ## The `game` object
 

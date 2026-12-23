@@ -62,6 +62,8 @@ const SHELL = [
   "./src/goals.js",
   "./src/logbook.js",
   "./src/plankton.js",
+  "./src/board.js",
+  "./src/contracts.js",
   "./src/canopy.js",
   "./src/scope.js",
   "./src/seabed.js",
