@@ -62,6 +62,10 @@ const SHELL = [
   "./src/goals.js",
   "./src/logbook.js",
   "./src/plankton.js",
+  "./src/sprig.js",
+  "./src/garden.js",
+  "./src/glowfloor.js",
+  "./src/swarm.js",
 ];
 
 self.addEventListener("install", (event) => {

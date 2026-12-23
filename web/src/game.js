@@ -33,6 +33,9 @@ import { PhotoMode } from "./photo.js";
 import { attachAnalytics } from "./analytics.js";
 import { Logbook } from "./logbook.js";
 import { Plankton } from "./plankton.js";
+import { Garden } from "./garden.js";
+import { Swarm } from "./swarm.js";
+import { glowUniforms, patchGlowFloor } from "./glowfloor.js";
 
 const SAVE_INTERVAL = 4;       // seconds between debounced writes
 
@@ -101,11 +104,17 @@ export class Game {
     this.vfx = new VFX(this);
     // Needs the water's absorption uniform, so it comes after the water model.
     this.plankton = new Plankton(this);
+    // What grows on the floor, and the light it throws on the ground there.
+    this.garden = new Garden(this);
+    const glow = glowUniforms(this.garden);
+    patchGlowFloor(this.world.terrainMaterial, glow);
+    patchGlowFloor(this.world.rockMaterial, glow, 0.4);
     this.sub = new Submarine(this);
     this.fish = new FishManager(this);
     this.creatures = new CreatureManager(this);
     this.landmarks = new Landmarks(this);
     this.ambient = new AmbientLife(this);
+    this.swarm = new Swarm(this);
     this.combat = new Combat(this);
     this.audio = new Audio(this);
     this.hud = new HUD(this);
@@ -247,9 +256,11 @@ export class Game {
     for (let i = 0; i < steps; i += 1) this.simulate(step);
     // The world streams terrain and scenery around the eye; once a frame will do.
     this.world.update(dt, this.camera.getWorldPosition(_worldEye));
+    this.garden.update(dt, _worldEye);
     this.sky.update(dt, _worldEye);
     this.landmarks.update(dt);
     this.ambient.update(dt);
+    this.swarm.update(dt);
     this.water.update(dt);
     this.vfx.update(dt);
     this.plankton.update(dt);
@@ -680,7 +691,7 @@ export class Game {
     window.removeEventListener("keydown", this._onCabinKey);
 
     if (this.offAnalytics) this.offAnalytics();
-    for (const system of [this.workshop, this.photo, this.base, this.input, this.chart, this.logbook, this.hud, this.audio, this.combat, this.ambient, this.landmarks, this.creatures, this.fish, this.sub, this.plankton, this.vfx, this.world, this.sky, this.water, this.post, this.ecology]) {
+    for (const system of [this.workshop, this.photo, this.base, this.input, this.chart, this.logbook, this.hud, this.audio, this.combat, this.swarm, this.ambient, this.landmarks, this.creatures, this.fish, this.sub, this.garden, this.plankton, this.vfx, this.world, this.sky, this.water, this.post, this.ecology]) {
       try {
         if (system && system.dispose) system.dispose();
       } catch (err) {

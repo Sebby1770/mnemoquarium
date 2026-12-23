@@ -102,8 +102,8 @@ export const WATER = {
     shelf:    [0.030, 0.0125, 0.0072],
     kelp:     [0.042, 0.0180, 0.0130],
     twilight: [0.055, 0.0250, 0.0160],
-    midnight: [0.070, 0.0360, 0.0250],
-    abyss:    [0.090, 0.0520, 0.0400],
+    midnight: [0.062, 0.0310, 0.0215],
+    abyss:    [0.074, 0.0400, 0.0310],
   },
   // How much light the water throws back at you — the colour of distance.
   scatter: {

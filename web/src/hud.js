@@ -904,6 +904,9 @@ export class HUD {
             hp: null,
           };
         }
+        // Nothing you could take or fight: say what the crowd behind it is.
+        const school = !aim && this.game.swarm ? this.game.swarm.raycast(_eye, _dir, 60) : null;
+        if (school) aim = { kind: "school", name: school.name, meta: school.line, hp: null };
       }
     }
 

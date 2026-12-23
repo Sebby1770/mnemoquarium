@@ -329,8 +329,9 @@ export class Water {
     /* In-scattered light is sunlight bounced toward you, so it has to die with
        the sun. Holding it constant is what makes naive underwater fog read as
        bright haze at a thousand metres, where there is nothing left to scatter.
-       A small floor keeps the abyss from going to pure algebraic black. */
-    const sun = Math.max(0.055, Math.exp(-depth / 118));
+       It dies slowly enough that the twilight still has a direction called up,
+       and a small floor keeps the abyss from pure algebraic black. */
+    const sun = Math.max(0.06, Math.exp(-depth / 165));
     this.sunLevel = damp(this.sunLevel, sun, 2, dt);
     this.uniforms.uScatter.value.copy(this.scatter).multiplyScalar(this.sunLevel);
 

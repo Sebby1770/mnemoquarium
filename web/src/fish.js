@@ -756,8 +756,16 @@ export class FishManager {
           float fishLamp = 1.0 - smoothstep(uLampRange * 0.3, uLampRange, length(vViewPosition));
           totalEmissiveRadiance += uRimColour * (fishRim * uRimStrength * fishLamp * uLampOn);
 
-          // Bioluminescence, pulsed on the CPU so it can answer your lamps.
-          totalEmissiveRadiance += uGlowColour * (vFish.y * uGlowGain);
+          /* Bioluminescence, pulsed on the CPU so it can answer your lamps. A
+             body that glows evenly all over is a paper cut-out, so the light is
+             put where animals keep it: a row of ports along the flank, the
+             hems of the fins, and the outline you see against the dark. */
+          float fishRow = smoothstep(0.3, 0.85, sin(vFishPosition.z * 62.0))
+            * (1.0 - smoothstep(0.014, 0.05, abs(vFishPosition.y + 0.05)));
+          float fishHem = smoothstep(0.15, 0.32, abs(vFishPosition.y)) * 0.5;
+          float fishOrgan = min(1.9, 0.07 + fishRow * 1.7 + fishRim * 0.95 + fishHem + marking * 0.12);
+          totalEmissiveRadiance *= fishOrgan;
+          totalEmissiveRadiance += uGlowColour * (vFish.y * uGlowGain) * fishOrgan;
 
           if (vFish.x > 0.002) {
             /* A mutant is iridescent, not merely repainted: the band walks

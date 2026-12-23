@@ -71,6 +71,10 @@ modules disagree the one that broke this file is wrong.
 | `src/goals.js` | agent | `CHAIN, DONE_LINES, FIRST_DESCENT_FEE, currentStep, stepIndex, objectiveFor, verbs, recommendedRefit` — the first-goal chain; every step reads persisted profile state. Also the codex: `STAMPS, STAMP_LABELS, recordCatch, stampsFor, stampCount, codexProgress, deepMark, plateBonus`. No three.js, no DOM |
 | `src/logbook.js` | agent | `Logbook` — `game.logbook`: polls the chain, announces steps (`goal:done`), pays first-descent fees, answers `objective()` for the HUD line, the compass diamond and the Hull's facing |
 | `src/plankton.js` | agent | `Plankton` — `game.plankton`: one `THREE.Points` of bioluminescent cells wrapped round the camera in the vertex shader; `stir(pos)` lights the water near a disturbance |
+| `src/garden.js` | agent | `Garden` — `game.garden`: everything that grows on the floor, streamed in seeded cells round the boat. Also `GARDEN, GARDEN_KINDS, suits, lushness, lightAt` (pure). `stir(pos)` disturbs it; `bloom` 0..1 raises its light; `lightMap` is what glowfloor lays on the seabed |
+| `src/glowfloor.js` | agent | `glowUniforms(garden), patchGlowFloor(material, uniforms, share)` — the garden's light landing on the ground, and the net of living threads below 150 m |
+| `src/sprig.js` | agent | `part, mergeParts, ribbon` — plant geometry with light, bend and shyness painted on every vertex |
+| `src/swarm.js` | agent | `Swarm` — `game.swarm`: schools of hundreds of small fish, one instanced draw each, moved in the vertex shader; `SCHOOLS`. Scenery: they cannot be caught or sold |
 
 ## The `game` object
 
@@ -232,7 +236,7 @@ export class SeaWorld {
 Owns: seabed heightfield mesh (`SEA.terrainSize` / `SEA.terrainSegments`),
 sea-surface plane seen from below, sun/ambient/hemisphere lights, `THREE.FogExp2`
 whose colour/density lerps between zones, instanced flora (coral on the shelf,
-kelp in the kelp band, tube worms and glowing polyps deeper), scattered rocks,
+kelp in the kelp band; what grows close to the floor is `garden.js`), scattered rocks,
 the station (a lit hull with a docking ring at `SEA.stationPos`), god rays near
 the surface, and the marine-snow particle field that thickens with depth.
 Heightfield shape: shallow reef shelf around the station (~`SEA.shelfDepth`),
