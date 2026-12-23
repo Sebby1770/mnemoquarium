@@ -2,6 +2,20 @@
 
 All notable changes to **mnemoquarium** are documented here.
 
+## [2.0.0] - 2026-12-23 — Refit & resupply
+
+The Remembering. The phrase you typed is down there now, and it can be found.
+
+- **A story with an ending.** Every word of the phrase lies somewhere in the band its fish came from. Ping and it answers; go to it, put the lamps out, hold still, and it writes itself in the water. Find them all and a door opens on the deepest floor. The goal chain runs all the way there.
+- **Paid work.** A notice board at the Hull with three slips at a time: a particular fish, a depth reading, a photograph, a long way in the dark.
+- **A living sea floor.** Plants, corals and glowing growths that react to the boat, light that falls on the ground below 150 m, and schools of hundreds of small fish.
+- **A real cockpit.** Instruments set into the steel round the window, a sonar scope that remembers what a ping touched, and the whole water column down the edge of the glass.
+- **Your own settings.** Move any key but Escape, change the field of view, the size of the instruments and how much may move, and keep a sea in a file.
+- **Fixed:** between 520 and 980 m a coarse sheet of terrain covered the true floor over about a fifth of the area, by up to 125 m, hiding plants, boulders and landmarks.
+- **Fixed:** the best lamps burned a nearby wall out to flat white; panels sat off-centre on phones.
+
+Old saves carry on as they were, and start the story from the beginning.
+
 ## [1.12.0] - 2026-10-13 — Refit & resupply
 
 - Whales, squid, mythical wildlife and smaller animals now take weapon damage, show health when aimed at, flee when hurt and sink when defeated. Fish can also be struck; capturing still requires a beam or net.
