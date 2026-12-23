@@ -78,6 +78,12 @@ modules disagree the one that broke this file is wrong.
 | `src/canopy.js` | agent | `Canopy` — `game.sub.canopy`: the steel round the window, cut to fit wherever the page put the instruments; `windowOutline`, `fractures`, `crackLevel` are pure |
 | `src/scope.js` | agent | `Scope` — `game.hud.scope`: the sonar dial, which remembers the ground a ping touched and hears hunters all the time |
 | `src/ladder.js` | agent | `Ladder` — `game.hud.ladder`: the whole water column down the edge of the glass; `ladderAt(depth)` |
+| `src/seabed.js` | agent | `Seabed` — the shape of the floor as a pure function of the seed: `height(x, z)`, `survey()`, and the one level terrace the door stands on (`level`, `kept`, `clearOf`). No three.js, so tests can walk every sea |
+| `src/words.js` | agent | `WORDS, layOut, answers, advice, coax, nextWord, wordFee, lineFor, phraseParts, phraseSoFar, wrapPhrase` — the lost words: where they fell, what coaxes them out, what the phrase looks like with holes in it. Pure |
+| `src/story.js` | agent | `Story` — `game.story`: words answering pings, sparks gathering into them, the door, and what is saved in `profile.story`. `stage` is the scene to draw while the ending plays |
+| `src/lettering.js` | agent | `Lettering` — a word or a line drawn as a cloud of points that gathers and lets go |
+| `src/door.js` | agent | `Door, DOOR, frameGeometry` — the door on the floor of The Forgetting. Its light is painted, not a light: the light count never changes |
+| `src/passage.js` | agent | `Passage` — what is on the other side: its own scene and camera, drawn in mode "ending". Skippable, and has a still version for reduced motion |
 
 ## The `game` object
 

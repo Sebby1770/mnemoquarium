@@ -104,6 +104,7 @@
       <ul id="log" class="log"></ul>
       <div id="toast"></div>
       <div id="objective"></div>
+      <p id="phrase-line" hidden></p>
       <p id="hint-dock" hidden>Hold <kbd>E</kbd> to dock at the Hull</p>
     </div>
 
@@ -194,6 +195,7 @@
           <div class="ordnance-card"><div class="torpedo-illustration" aria-hidden="true"><i></i><b></b></div><div><p class="eyebrow">ORDNANCE / 01</p><h3>Deepwater torpedo</h3><p class="hint">An armed explosive with a 9 m blast radius. Install launch tubes at the Shipyard, then refill your magazine here.</p><div class="ordnance-specs"><span><strong>90</strong> direct damage</span><span><strong>75 cr</strong> per torpedo</span></div><p id="ammo-status" role="status"></p><div class="ammo-slots" aria-hidden="true"></div><div class="ammo-actions"><button id="ammo-one" type="button" class="primary">Buy one · 75 cr</button><button id="ammo-fill" type="button">Fill magazine</button></div><p class="tiny">Harpoons and nets use rechargeable cells. Repairs and power are free at the dock.</p></div></div>
         </div>
         <div class="tab-body" id="station-log" data-tab="log" hidden>
+          <div id="station-phrase" class="phrase-card"></div>
           <div id="station-stats" class="stats"></div>
           <div id="station-species" class="stack"></div>
         </div>
@@ -235,6 +237,20 @@
         <p id="dead-detail" class="lede"></p>
         <div class="start-actions">
           <button type="button" class="primary" id="btn-revive">Wake up on the clamps</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="panel-ending" class="panel screen" hidden>
+      <div class="panel-inner ending">
+        <p class="eyebrow">the deepest floor there is</p>
+        <h2 id="ending-phrase"></h2>
+        <p id="ending-lines" class="lede"></p>
+        <div id="ending-stats" class="stats"></div>
+        <div class="start-actions">
+          <button type="button" class="primary" id="btn-stay">Go back out into it</button>
+          <button type="button" id="btn-home">Wake up at the Hull</button>
+          <button type="button" id="btn-other">Say something else</button>
         </div>
       </div>
     </div>

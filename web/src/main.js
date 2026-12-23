@@ -328,15 +328,18 @@ function init() {
   pageview();
 
   /* Which sea to show first: a shared link, then ?daily, then the last sea
-     you played, then one at random. A link never touches another sea's run. */
+     you played, then one at random. A link never touches another sea's run.
+     ?new is somebody back from the end of a sea, with something else to say. */
   const params = new URLSearchParams(window.location.search);
   const urlPhrase = (params.get("phrase") || "").trim();
-  const last = loadProfile();
+  const fresh = params.has("new");
+  const last = fresh ? null : loadProfile();
   const first = urlPhrase
     || (params.has("daily") ? dailyPhrase() : "")
     || (last && last.phrase)
     || SEAS[Math.floor(Math.random() * SEAS.length)];
   selectSea(first);
+  if (fresh && !urlPhrase && els.phrase) els.phrase.focus();
 
   // Links that only exist once somebody has filled them in (config.SITE).
   if (SITE.support && els.support) {

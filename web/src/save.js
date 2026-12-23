@@ -204,6 +204,8 @@ function migrateStats(raw) {
     landmarks: migrateLandmarks(src.landmarks),
     // Ambient animals seen, by kind id — each pays its sighting fee once.
     sighted: migrateIds(src.sighted, /^[a-z]{2,16}$/, 32),
+    // Seconds under way, for the last page of the story.
+    time: int(src.time, 0, 0, 1e9),
   };
 }
 
@@ -226,6 +228,20 @@ function migrateLandmarks(raw) {
     seen.add(entry);
   }
   return [...seen];
+}
+
+/* The words. Which have been found and which only heard, by species index, and
+   whether you have been through the door. */
+const MAX_WORDS = 8;
+
+function migrateStory(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  const words = (list) => migrateDiscovered(list).filter((i) => i < MAX_WORDS);
+  return {
+    found: words(src.found),
+    heard: words(src.heard),
+    door: src.door ? 1 : 0,
+  };
 }
 
 /* The logbook block: what the game has already taught you, and how far along
@@ -301,9 +317,11 @@ export function newProfile(phrase, seed) {
       discovered: [],
       landmarks: [],
       sighted: [],
+      time: 0,
     },
     settings: { sound: false, soundSet: false, volume: 0.35, invertY: false, sensitivity: 1, quality: "auto" },
     log: { taught: [], chain: 0, codex: {} },
+    story: { found: [], heard: [], door: 0 },
     updated: now(),
   };
 }
@@ -335,6 +353,7 @@ export function migrate(raw) {
   profile.stats = migrateStats(src.stats);
   profile.settings = migrateSettings(src.settings);
   profile.log = migrateLog(src.log);
+  profile.story = migrateStory(src.story);
   profile.updated = int(src.updated, 0, 0, Number.MAX_SAFE_INTEGER);
 
   return profile;

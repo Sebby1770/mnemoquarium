@@ -25,6 +25,18 @@ const _right = new THREE.Vector3();
 const _normal = new THREE.Vector3();
 const _flow = new THREE.Vector3();
 const _station = new THREE.Vector3();
+/* How hard the floods may light what is in front of them, in candela per metre
+   of clear water. They fall off as 1/d, so without this the best lamps turned a
+   cliff three metres away into a flat white shape with no cliff in it. */
+const LAMP_GLARE = 4;
+const LAMP_STEPS = [2.5, 4, 6, 9, 13, 18, 25, 34];
+// Straight ahead, out to both edges of the pool, and down at the floor: [yaw, pitch].
+const LAMP_FEELERS = [[0, -0.05], [0.42, -0.05], [-0.42, -0.05], [0, -0.45]];
+
+export function lampPower(range, clear) {
+  return Math.min(range * 0.85, LAMP_GLARE * Math.max(LAMP_STEPS[0], clear));
+}
+
 const _lampA = new THREE.Color();
 const _lampB = new THREE.Color();
 
@@ -338,7 +350,27 @@ export class Submarine {
     }
   }
 
+  /* Metres of open water in front of the lamps, as far as it matters. */
+  clearAhead() {
+    const world = this.game.world;
+    if (!world) return Infinity;
+    const p = this.position;
+    for (const s of LAMP_STEPS) {
+      for (const [yaw, pitch] of LAMP_FEELERS) {
+        const flat = Math.cos(this.pitch + pitch) * s;
+        const x = p.x - Math.sin(this.yaw + yaw) * flat;
+        const z = p.z - Math.cos(this.yaw + yaw) * flat;
+        if (p.y + Math.sin(this.pitch + pitch) * s < world.heightAt(x, z)) return s;
+      }
+    }
+    return Infinity;
+  }
+
   updateBeams() {
+    if (this.lightsOn) {
+      const power = lampPower(this.stats.lightRange || SUB.lightRangeBase, this.docked ? Infinity : this.clearAhead());
+      for (const spot of this.floods) spot.intensity = damp(spot.intensity, power, 5, this.game.dt || 0.016);
+    }
     if (!this.beamUniforms) return;
     const game = this.game;
     const surfaced = game.sky && game.sky.above;

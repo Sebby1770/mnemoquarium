@@ -32,6 +32,7 @@ import { Base } from "./base.js";
 import { PhotoMode } from "./photo.js";
 import { attachAnalytics } from "./analytics.js";
 import { Logbook } from "./logbook.js";
+import { Story } from "./story.js";
 import { Plankton } from "./plankton.js";
 import { Garden } from "./garden.js";
 import { Swarm } from "./swarm.js";
@@ -118,6 +119,8 @@ export class Game {
     this.combat = new Combat(this);
     this.audio = new Audio(this);
     this.hud = new HUD(this);
+    // The words out in the water, and the door. The logbook asks it where they are.
+    this.story = new Story(this);
     // After the HUD, which reads it for the objective line and the compass.
     this.logbook = new Logbook(this);
     this.chart = new Chart(this);
@@ -189,6 +192,7 @@ export class Game {
     if (this.sub && this.sub.layoutCockpit) this.sub.layoutCockpit();
     if (this.post) this.post.setSize();
     if (this.base) this.base.resize();
+    if (this.story) this.story.resize();
     this.governor.reset();
   }
 
@@ -261,6 +265,7 @@ export class Game {
     this.landmarks.update(dt);
     this.ambient.update(dt);
     this.swarm.update(dt);
+    this.story.update(dt);
     this.water.update(dt);
     this.vfx.update(dt);
     this.plankton.update(dt);
@@ -283,10 +288,11 @@ export class Game {
       if (this.post) this.post.setSize();
     }
 
-    // Aboard, the room is drawn instead of the sea.
+    // Aboard, the room is drawn instead of the sea. Through the door, that is.
     const aboard = this.base.active;
-    const scene = aboard ? this.base.scene : this.scene;
-    const camera = aboard ? this.base.camera : this.camera;
+    const place = aboard ? this.base : this.story.stage || this;
+    const scene = place.scene;
+    const camera = place.camera;
     // Indoor metal and work lamps use the standard LDR path. HDR bloom +
     // multisample resolve can produce black patches on some integrated GPUs.
     if (aboard) {
@@ -327,6 +333,8 @@ export class Game {
 
   /* One fixed-ish step of everything that moves. */
   simulate(dt) {
+    // Behind the door there is no sea for anything to happen in.
+    if (this.mode === "ending") return;
     // Aboard counts as live: the clamps repair and recharge while you walk.
     const live = this.mode === "dive" || this.mode === "station" || this.mode === "base";
     if (live) this.elapsed += dt;
@@ -336,6 +344,7 @@ export class Game {
     const cabinHold = this.base && this.base.area === "cabin" && !this.sub.docked;
     this.sub.update(live && !cabinHold ? dt : 0);
     if (this.mode === "dive") {
+      this.profile.stats.time = (this.profile.stats.time || 0) + dt;
       this.fish.update(dt);
       this.creatures.update(dt);
       this.combat.update(dt);
@@ -691,7 +700,7 @@ export class Game {
     window.removeEventListener("keydown", this._onCabinKey);
 
     if (this.offAnalytics) this.offAnalytics();
-    for (const system of [this.workshop, this.photo, this.base, this.input, this.chart, this.logbook, this.hud, this.audio, this.combat, this.swarm, this.ambient, this.landmarks, this.creatures, this.fish, this.sub, this.garden, this.plankton, this.vfx, this.world, this.sky, this.water, this.post, this.ecology]) {
+    for (const system of [this.workshop, this.photo, this.base, this.input, this.chart, this.logbook, this.story, this.hud, this.audio, this.combat, this.swarm, this.ambient, this.landmarks, this.creatures, this.fish, this.sub, this.garden, this.plankton, this.vfx, this.world, this.sky, this.water, this.post, this.ecology]) {
       try {
         if (system && system.dispose) system.dispose();
       } catch (err) {

@@ -168,3 +168,14 @@ test("every band has room on the ladder, and it only goes down", () => {
     assert.ok(share > 0.1, `${zone.id} is only ${(share * 100).toFixed(1)}% of the ladder`);
   }
 });
+
+test("the lamps stop down for a wall in front of them, and only for that", async () => {
+  const { lampPower } = await import("../src/sub.js");
+  for (const range of [34, 52, 74, 100, 132]) {
+    assert.equal(lampPower(range, Infinity), range * 0.85, "open water gets all there is");
+    assert.ok(lampPower(range, 3) / 3 <= 4.01, "nothing near is lit harder than this");
+    assert.ok(lampPower(range, 0) > 0, "they never go out");
+    assert.ok(lampPower(range, 12) >= lampPower(range, 6));
+  }
+  assert.equal(lampPower(34, 9), 34 * 0.85, "the first lamps only notice what is very close");
+});

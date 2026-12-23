@@ -17,6 +17,7 @@ import { SEA, ZONES, HOTKEYS } from "./config.js";
 import { clamp, formatCredits, formatDepth } from "./util.js";
 import { LANDMARK_KINDS } from "./landmarks.js";
 import { bearingOf, compassPoint, formatRange, rumourCentre } from "./nav.js";
+import { blank, joinParts } from "./words.js";
 
 const GRID = 512;               // bathymetry samples per side: ~8 m apiece
 const EXTENT = SEA.worldRadius * 1.04;
@@ -125,7 +126,9 @@ export class Chart {
     rated.append(el("span", "chart-swatch chart-swatch-line"), el("span", null, "your casing's limit on the floor"));
     const rumour = el("div", "chart-key");
     rumour.append(el("span", "chart-swatch chart-swatch-rumour"), el("span", null, "a rumour — somewhere inside"));
-    legend.append(rated, rumour);
+    const voice = el("div", "chart-key");
+    voice.append(el("span", "chart-swatch chart-swatch-voice"), el("span", null, "a voice that answered your ping"));
+    legend.append(rated, rumour, voice);
 
     const help = el("p", "hint", "Scroll to zoom, drag to pan, double-click to find the boat. M or Esc to close.");
     side.append(this.readout, legend, help);
@@ -420,6 +423,7 @@ export class Chart {
 
     this.drawScaleBar(ctx, w, h, s);
     this.drawLandmarks(ctx, X, Y, s);
+    this.drawWords(ctx, X, Y, s);
     this.drawHull(ctx, X, Y);
     this.drawTrail(ctx, X, Y);
     this.drawBoat(ctx, X, Y);
@@ -512,6 +516,46 @@ export class Chart {
     }
   }
 
+  /* The words: a ring in its own colour round each one that has answered, the
+     word itself where one was found, and the door once there is a use for it. */
+  drawWords(ctx, X, Y, s) {
+    const story = this.game.story;
+    if (!story) return;
+    for (const w of story.words) {
+      const found = story.knows(w.index);
+      if (!found && !story.state.heard.includes(w.index)) continue;
+      const x = X(w.x);
+      const y = Y(w.z);
+      const colour = `hsl(${Math.round(w.hue)} 80% 74%)`;
+      if (found) {
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        this.label(ctx, `"${w.word}"`, x + 7, y + 4, colour);
+      } else {
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = 1.5;
+        for (const r of [5, Math.max(10, 70 * s)]) {
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        this.label(ctx, `a voice · ${formatDepth(w.floor)}`, x + Math.max(10, 70 * s) + 5, y + 4, colour);
+      }
+    }
+    if (story.complete) {
+      const x = X(story.site.x);
+      const y = Y(story.site.z);
+      ctx.fillStyle = "#ffe0b0";
+      ctx.shadowColor = "rgba(255, 201, 138, 0.9)";
+      ctx.shadowBlur = 12;
+      ctx.fillRect(x - 3, y - 6, 6, 11);
+      ctx.shadowBlur = 0;
+      this.label(ctx, `the door · ${formatDepth(story.site.depth)}`, x + 8, y + 4, "#ffe0b0");
+    }
+  }
+
   drawScaleBar(ctx, w, h, s) {
     // The longest round distance that fits in about a sixth of the width.
     const want = (w / 6) / s;
@@ -581,6 +625,8 @@ export class Chart {
       ["surveyed", `${found.length} of ${lms.length} · ${formatCredits(fees)} cr in fees`],
       ["nearest rumour", near ? `${compassPoint(bearingOf(near.x - p.x, near.z - p.z))} · ${formatRange(nearD)}` : "none left"],
     ];
+    const story = game.story;
+    if (story) rows.push(["the phrase", joinParts(story.parts(), (part) => (part.known ? part.text : blank(part.text)))]);
     const frag = document.createDocumentFragment();
     for (const [k, v] of rows) {
       const row = el("div", "chart-row");

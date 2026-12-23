@@ -58,6 +58,9 @@ const CUE_GAIN = {
   notice: 0.5,
   beacon: 0.42,
   echo: 0.5,
+  word: 0.62,
+  found: 0.66,
+  door: 0.85,
 };
 
 /* Minimum seconds between two firings of the same cue. This is also the
@@ -86,6 +89,9 @@ const CUE_GAP = {
   notice: 0.35,
   beacon: 1.0,
   echo: 0,
+  word: 0.1,
+  found: 0.4,
+  door: 3,
 };
 
 /* When the voice pool is nearly spent, only what matters gets through: a hull
@@ -94,10 +100,19 @@ const CUE_GAP = {
 const CUE_PRIORITY = {
   explode: 3, roar: 3, damage: 3, alarm: 3,
   windup: 3, notice: 2, beacon: 2, echo: 1,
+  word: 2, found: 3, door: 3,
   dock: 2, undock: 2, upgrade: 2, sell: 2, capture: 2, creak: 2,
   harpoon: 1, torpedo: 1, sonar: 1, kill: 1, depth: 1,
   hit: 0, click: 0, deny: 0,
 };
+
+/* The notes the words hum, one to a word, and the shapes of mouth they hum
+   them with: the first three resonances of oo, oh, ah, eh, ee and er. */
+const WORD_NOTES = [196, 220, 261.63, 293.66, 329.63, 392, 440, 523.25];
+const VOWELS = [
+  [300, 870, 2240], [430, 980, 2300], [710, 1150, 2440],
+  [540, 1780, 2480], [310, 2100, 2850], [490, 1350, 1690],
+];
 
 /* Soft-clip transfer curve for the things that should sound like metal giving
    up: roars, crunches, explosions. Shared as data; each voice still needs its
@@ -428,6 +443,9 @@ export class Audio {
       case "notice": length = this.cueNotice(t, gain, rate, o.at); break;
       case "beacon": length = this.cueBeacon(t, gain, rate, o.at); break;
       case "echo": length = this.cueEcho(t, gain, rate, o.at, o.kind, num(o.size, 1)); break;
+      case "word": length = this.cueWord(t, gain, rate, o.at, num(o.note, 0)); break;
+      case "found": length = this.cueFound(t, gain, rate, num(o.note, 0), !!o.last); break;
+      case "door": length = this.cueDoor(t, gain, rate, o.at); break;
       default: return;
     }
     this.lastCue.set(key, now);
@@ -1592,6 +1610,104 @@ export class Audio {
       o.stop(at0 + 0.3);
     }
     return 0.5;
+  }
+
+  /* A word saying itself. Not speech: a hummed note put through the shape of a
+     mouth, two vowels long, so it is plainly a voice and never quite a word.
+     Each has its own note and its own pair of vowels. */
+  cueWord(t, g, r, at, note) {
+    const where = at ? this.place(at) : null;
+    // A voice carries. Distance dulls it but does not take the vowels off it.
+    if (where) where.cutoff = Math.max(1500, where.cutoff);
+    const out = this.out(g, 0.85, where);
+    const n = Math.abs(Math.round(note));
+    const pitch = WORD_NOTES[n % WORD_NOTES.length] * r;
+    const from = VOWELS[n % VOWELS.length];
+    const to = VOWELS[(n * 3 + 2) % VOWELS.length];
+    const length = 1.5;
+
+    const throat = this.osc("sawtooth", pitch * 0.985, t);
+    throat.frequency.linearRampToValueAtTime(pitch * 1.012, t + 0.35);
+    throat.frequency.linearRampToValueAtTime(pitch * 0.94, t + length);
+    const sway = this.osc("sine", 5.1, t);
+    const swayDepth = this.gain(pitch * 0.011);
+    sway.connect(swayDepth);
+    swayDepth.connect(throat.frequency);
+    const breath = this.gain(0);
+    this.env(breath.gain, t, 1, 0.24, 0.95, 0.25);
+    throat.connect(breath);
+    for (let i = 0; i < from.length; i += 1) {
+      const mouth = this.filter("bandpass", from[i], 7 + i * 3, t);
+      mouth.frequency.setValueAtTime(from[i], t + 0.3);
+      mouth.frequency.linearRampToValueAtTime(to[i], t + 0.95);
+      const level = this.gain([1.5, 0.85, 0.32][i]);
+      breath.connect(mouth);
+      mouth.connect(level);
+      level.connect(out);
+    }
+    throat.start(t);
+    sway.start(t);
+    this.retire(throat, t + length + 0.1);
+    this.retire(sway, t + length + 0.1);
+    return length;
+  }
+
+  /* One of them coming home: its own note, and the ones that agree with it.
+     The last one gets the octave underneath, and takes its time. */
+  cueFound(t, g, r, note, last) {
+    const out = this.out(0.9 * g, 0.7);
+    const root = WORD_NOTES[Math.abs(Math.round(note)) % WORD_NOTES.length] * r;
+    const chord = last ? [0.5, 1, 1.5, 2, 2.5, 3] : [1, 1.5, 2, 2.5];
+    const tail = last ? 5.2 : 2.8;
+    for (let i = 0; i < chord.length; i += 1) {
+      const at = t + i * (last ? 0.16 : 0.09);
+      const o = this.osc("sine", root * chord[i], at);
+      const p = this.osc("triangle", root * chord[i] * 1.003, at);
+      const og = this.gain(0);
+      const pg = this.gain(0.22);
+      this.env(og.gain, at, 0.26 / (1 + i * 0.35), last ? 0.5 : 0.09, tail - i * 0.2);
+      o.connect(og);
+      p.connect(pg);
+      pg.connect(og);
+      og.connect(out);
+      o.start(at);
+      p.start(at);
+      this.retire(o, at + tail + 0.6);
+      this.retire(p, at + tail + 0.6);
+    }
+    return tail + 0.6;
+  }
+
+  /* The door: a long slow hinge, and the warmth coming out from behind it. */
+  cueDoor(t, g, r, at) {
+    const where = at ? this.place(at) : null;
+    if (where) {
+      where.cutoff = Math.max(2200, where.cutoff);
+      where.pan *= 0.5;
+    }
+    const out = this.out(g, 0.7, where);
+    const n = this.noise(t, 0.5, false);
+    const hinge = this.filter("bandpass", 210 * r, 16, t);
+    hinge.frequency.linearRampToValueAtTime(330 * r, t + 1.5);
+    hinge.frequency.linearRampToValueAtTime(180 * r, t + 3.6);
+    hinge.frequency.linearRampToValueAtTime(240 * r, t + 5);
+    const hg = this.gain(0);
+    this.env(hg.gain, t, 1.5, 0.7, 2.4, 2);
+    n.connect(hinge);
+    hinge.connect(hg);
+    hg.connect(out);
+    this.retire(n, t + 5.3);
+    const warm = [98, 146.8, 196, 246.9, 293.7];
+    for (let i = 0; i < warm.length; i += 1) {
+      const o = this.osc("sine", warm[i] * r, t + 0.6);
+      const og = this.gain(0);
+      this.env(og.gain, t + 0.6 + i * 0.35, 0.17, 1.8, 3.4, 1.4);
+      o.connect(og);
+      og.connect(out);
+      o.start(t + 0.6);
+      this.retire(o, t + 9);
+    }
+    return 9;
   }
 
   /* Sonar returns. Each contact answers when the painted front reaches it —

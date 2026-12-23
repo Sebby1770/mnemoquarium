@@ -9,6 +9,7 @@
 
 import * as THREE from "three";
 import {
+  SEA,
   ZONES,
   RARITY,
   SUB,
@@ -37,6 +38,7 @@ import { AMBIENT_KINDS } from "./ambient.js";
 import { Ladder } from "./ladder.js";
 import { Scope } from "./scope.js";
 import { STAMPS, STAMP_LABELS, codexProgress, deepMark, recommendedRefit, stampsFor } from "./goals.js";
+import { blank, joinParts } from "./words.js";
 
 /* Scratch, hoisted so the per-frame loops never allocate. */
 const _fwd = new THREE.Vector3();
@@ -252,6 +254,8 @@ export class HUD {
     this.logList = pick("log");
     this.toastNode = pick("toast");
     this.objective = pick("objective");
+    this.phraseLine = pick("phrase-line");
+    this.phraseTimer = 0;
 
     /* Red chevrons round the crosshair: which way the bite is coming from,
        half a second before it lands, and which way the last one came from.
@@ -274,6 +278,7 @@ export class HUD {
       cargo: pick("panel-cargo"),
       pause: pick("panel-pause"),
       dead: pick("panel-dead"),
+      ending: pick("panel-ending"),
       loading: pick("loading"),
     };
 
@@ -286,6 +291,7 @@ export class HUD {
     this.shopList = pick("shop-list");
     this.stationStats = pick("station-stats");
     this.stationSpecies = pick("station-species");
+    this.stationPhrase = pick("station-phrase");
     this.undockBtn = pick("btn-undock");
     this.cargoList = pick("cargo-list");
     this.pauseStats = pick("pause-stats");
@@ -302,6 +308,12 @@ export class HUD {
     this.deadHeadline = pick("dead-headline");
     this.deadDetail = pick("dead-detail");
     this.reviveBtn = pick("btn-revive");
+    this.endingPhrase = pick("ending-phrase");
+    this.endingLines = pick("ending-lines");
+    this.endingStats = pick("ending-stats");
+    this.stayBtn = pick("btn-stay");
+    this.homeBtn = pick("btn-home");
+    this.otherBtn = pick("btn-other");
     this.loadingText = pick("loading-text");
     this.loadingBar = pick("loading-bar");
 
@@ -528,6 +540,12 @@ export class HUD {
     click(this.resumeBtn, () => this.game.setMode("dive"));
     click(this.abandonBtn, () => this.abandonDive());
     click(this.reviveBtn, () => this.revive());
+    click(this.stayBtn, () => this.game.story.leave(false));
+    click(this.homeBtn, () => this.game.story.leave(true));
+    click(this.otherBtn, () => {
+      this.game.persist(true);
+      window.location.assign("./play.html?new");
+    });
 
     // Graphics: built here rather than in index.html, which the contract fixes.
     const qualityRow = elem("label", "row-toggle");
@@ -1176,7 +1194,8 @@ export class HUD {
     const rating = Number(stats.pressureRating) || SUB.pressureBase;
     if (sub.depth > rating) {
       this.setWarning("pressure", `${Math.round(sub.depth - rating)} m past your rating`);
-    } else if (sub.depth > rating * 0.9) {
+    } else if (sub.depth > rating * 0.9 && rating < SEA.maxDepth) {
+      // The last casing is rated for the floor. There is nothing to approach.
       this.setWarning("pressure", "approaching rated depth");
     } else {
       this.setWarning("pressure", null);
@@ -1282,9 +1301,11 @@ export class HUD {
     let text = "";
     const goal = this.game.logbook ? this.game.logbook.objective() : null;
     this.goal = goal;
-    if (held >= slots) text = "the hold is full — take it back to the Hull";
-    else if (hullT < 0.28) text = "the hull is failing — get to the clamps";
+    if (hullT < 0.28) text = "the hull is failing — get to the clamps";
     else if (sub.depth > rating) text = "past your rating — climb, or buy casing";
+    // A word beside you will not wait for you to go home and sell.
+    else if (goal && goal.urgent) text = goal.text;
+    else if (held >= slots) text = "the hold is full — take it back to the Hull";
     else if (goal && goal.text) text = goal.text;
     else {
       sub.forward(_fwd);
@@ -1366,6 +1387,10 @@ export class HUD {
   }
 
   updateToast(dt) {
+    if (this.phraseTimer > 0) {
+      this.phraseTimer -= dt;
+      if (this.phraseTimer <= 0) this.phraseLine.hidden = true;
+    }
     if (this.toastTimer <= 0) return;
     this.toastTimer -= dt;
     if (this.toastTimer <= 0) {
@@ -1385,6 +1410,8 @@ export class HUD {
     this.panels.station.hidden = mode !== "station";
     this.panels.pause.hidden = mode !== "paused";
     this.panels.dead.hidden = mode !== "dead";
+    // Shown by showEnding, once there is something to say.
+    if (mode !== "ending") this.panels.ending.hidden = true;
     this.panels.loading.hidden = mode !== "boot";
 
     if (mode !== "dive") this.setCargoOpen(false);
@@ -1594,6 +1621,7 @@ export class HUD {
   refreshManifest() {
     const profile = this.game.profile;
     if (!profile) return;
+    this.refreshPhrase();
     const record = profile.stats || {};
     const frag = document.createDocumentFragment();
 
@@ -1753,6 +1781,73 @@ export class HUD {
       { label: "on the books", value: `${formatCredits(profile.credits || 0)} cr` },
     ]));
     this.pauseStats.replaceChildren(frag);
+  }
+
+  /* ------------------------------------------------------------ the phrase */
+
+  /* The phrase with its holes in it, as nodes: what is back, what is not, and
+     the one that has only just come home. */
+  phraseNodes(parts, fresh) {
+    const out = [];
+    parts.forEach((p, i) => {
+      if (i && !p.tight) out.push(document.createTextNode(" "));
+      const node = elem("span", p.known ? "w" : "w lost", p.known ? p.text : blank(p.text));
+      if (p.index >= 0 && p.index === fresh) node.classList.add("fresh");
+      const word = this.game.story.words.find((w) => w.index === p.index);
+      if (p.known && word) node.style.setProperty("--hue", String(Math.round(word.hue)));
+      out.push(node);
+    });
+    return out;
+  }
+
+  /* Across the glass for a few seconds, when a word comes aboard. */
+  showPhrase(parts, fresh) {
+    this.phraseLine.replaceChildren(...this.phraseNodes(parts, fresh));
+    this.phraseLine.setAttribute("aria-label", `the phrase so far: ${joinParts(parts, (p) => (p.known ? p.text : "…"))}`);
+    this.phraseLine.hidden = false;
+    this.phraseLine.classList.remove("on");
+    void this.phraseLine.offsetWidth;
+    this.phraseLine.classList.add("on");
+    this.phraseTimer = 9;
+  }
+
+  /* The last page. */
+  showEnding(parts, first) {
+    const p = this.game.profile;
+    const s = p.stats || {};
+    const species = this.ecology.species.length;
+    this.endingPhrase.replaceChildren(...this.phraseNodes(parts, -1));
+    this.endingLines.textContent = first
+      ? "that is what you said. you said it once, to nobody, and it went down before you had finished. everything in this sea is what grew round it while you were away. the door stays open. so does the sea."
+      : "it still says the same thing. you have stopped being surprised that the voice is yours.";
+    const minutes = Math.max(1, Math.round((s.time || 0) / 60));
+    this.endingStats.replaceChildren(this.statGroup("what it took", [
+      { label: "words", value: `${this.game.story.found.length} of ${this.game.story.total}` },
+      { label: "time under", value: minutes < 90 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min` },
+      { label: "dives", value: String(s.dives || 0) },
+      { label: "species met", value: `${(s.discovered || []).length} of ${species}` },
+      { label: "deepest", value: formatDepth(s.deepest || 0) },
+      { label: "hulls lost", value: String(s.deaths || 0) },
+    ]));
+    this.panels.ending.hidden = false;
+    this.stayBtn.focus({ preventScroll: true });
+  }
+
+  /* The Hull's own copy of it, at the top of the log. */
+  refreshPhrase() {
+    const story = this.game.story;
+    if (!story) return;
+    const line = elem("p", "phrase-so-far");
+    line.append(...this.phraseNodes(story.parts(), -1));
+    const n = story.found.length;
+    const note = story.state.door ? "all of it, out loud. the door is still open."
+      : story.complete ? `that is all of it. somewhere at the bottom, ${formatDepth(story.site.depth)} down, a door is open.`
+        : n ? "the rest is still down there, each word in the band its fish came from. ping, and listen for a voice."
+          : "you said something once, and it sank. each word is lying in the band its fish came from. ping, and listen for a voice.";
+    this.stationPhrase.replaceChildren(
+      elem("h3", "codex-head", `the phrase · ${n} of ${story.total} ${story.total === 1 ? "word" : "words"}`),
+      line, elem("p", "hint", note),
+    );
   }
 
   writeDeath() {
@@ -1943,6 +2038,7 @@ export class HUD {
     this.shopList.replaceChildren();
     this.stationStats.replaceChildren();
     this.stationSpecies.replaceChildren();
+    this.stationPhrase.replaceChildren();
     this.cargoList.replaceChildren();
     this.pauseStats.replaceChildren();
 

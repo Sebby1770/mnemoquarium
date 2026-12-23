@@ -12,9 +12,10 @@
 
 import { upgradeCost } from "./progression.js";
 import { rumourCentre } from "./nav.js";
+import { nearestFloor } from "./seabed.js";
 import {
   CHAIN, DONE_LINES, FIRST_DESCENT_FEE, STAMPS, STAMP_LABELS,
-  currentStep, objectiveFor, plateBonus, recordCatch, researchGoal, stampsFor, stepIndex,
+  coaxing, currentStep, objectiveFor, plateBonus, recordCatch, researchGoal, stampsFor, stepIndex,
 } from "./goals.js";
 
 const CHECK_EVERY = 0.25;         // seconds between chain checks
@@ -23,13 +24,17 @@ const KELP_BEARINGS = 32;
 const KELP_STEP = 20;             // metres between samples along each bearing
 const KELP_REACH = 1600;
 const RUMOUR_SLACK = 80;          // how far past the rating a landmark may lie and still be a goal
+/* A little past the top of each band, so the marker is somewhere you arrive in it. */
+const BAND_FLOOR = { twilight: 252, midnight: 535, abyss: 1000 };
 
 export class Logbook {
   constructor(game) {
     this.game = game;
     this.timer = 0;
     this.kelp = undefined;        // lazily found: the nearest floor deep enough to count
-    this.index = stepIndex(game.profile);
+    // Where this sea's words fell, which the chain cannot know from the save.
+    this.sea = game.story ? game.story.sea : null;
+    this.index = stepIndex(game.profile, this.sea);
     /* What was already true when this sea was opened. A step is announced
        the moment its own condition becomes true, whatever order that is in —
        a player can reach 90 m long before buying the casing, and the kelp's
@@ -37,7 +42,7 @@ export class Logbook {
        counter afterwards. Veterans loading an old save hear nothing. */
     this.done = new Set();
     if (game.profile && game.profile.stats) {
-      for (const step of CHAIN) if (step.done(game.profile)) this.done.add(step.id);
+      for (const step of CHAIN) if (step.done(game.profile, this.sea)) this.done.add(step.id);
     }
     this._target = { x: 0, z: 0 };
     this._sub = { x: 0, z: 0, depth: 0 };
@@ -83,12 +88,12 @@ export class Logbook {
     if (!profile || !profile.stats) return;
     let changed = false;
     for (const step of CHAIN) {
-      if (this.done.has(step.id) || !step.done(profile)) continue;
+      if (this.done.has(step.id) || !step.done(profile, this.sea)) continue;
       this.done.add(step.id);
       this.complete(step);
       changed = true;
     }
-    const next = stepIndex(profile);
+    const next = stepIndex(profile, this.sea);
     if (next !== this.index) {
       this.index = next;
       if (profile.log) profile.log.chain = next;
@@ -114,7 +119,10 @@ export class Logbook {
   objective() {
     const game = this.game;
     const profile = game.profile;
-    const step = currentStep(profile);
+    const story = game.story;
+    const asking = story ? story.asking() : null;
+    if (asking) return coaxing(asking, currentInput());
+    const step = currentStep(profile, this.sea);
     if (!step) {
       const research = researchGoal(profile, game.ecology?.species, game.stats?.pressureRating || 140);
       if (research) return research;
@@ -136,20 +144,30 @@ export class Logbook {
       this._station.x = station.x;
       this._station.z = station.z;
     }
-    const upgrades = profile ? profile.upgrades : {};
-    const pressure = Number(upgrades && upgrades.pressure) || 0;
+    const words = step.id.startsWith("word") && story;
     const ctx = {
       profile,
       input: currentInput(),
       sub: this._sub,
       docked: game.mode === "base" || game.mode === "station",
       station: this._station,
-      kelp: step.id === "kelp" ? this.kelpEdge() : null,
+      floor: step.id === "kelp" ? this.kelpEdge() : this.bandFloor(step.id),
       rumour: step.id === "survey" ? this.nearestRumour() : null,
-      casingCost: pressure === 0 ? upgradeCost(upgrades, "pressure") : null,
-      casing2Cost: pressure === 1 ? upgradeCost(upgrades, "pressure") : null,
+      casingCost: step.id.startsWith("casing") ? upgradeCost(profile.upgrades, "pressure") : null,
+      word: words ? story.next() : null,
+      found: words ? story.found.length : 0,
+      total: words ? story.total : 0,
+      door: step.id === "door" && story ? story.site : null,
     };
     return objectiveFor(step, ctx);
+  }
+
+  /* The closest floor to the boat that is inside the band a step is after. */
+  bandFloor(id) {
+    const depth = BAND_FLOOR[id];
+    const seabed = this.game.world && this.game.world.seabed;
+    if (!depth || !seabed || !this.game.sub) return null;
+    return nearestFloor(seabed.survey(), this.game.sub.position, depth);
   }
 
   /* The nearest floor at KELP_DEPTH or deeper, scanned outward from the Hull
@@ -216,7 +234,7 @@ export class Logbook {
   }
 }
 
-function currentInput() {
+export function currentInput() {
   const body = typeof document !== "undefined" ? document.body : null;
   const input = body && body.dataset ? body.dataset.input : "";
   return input === "pad" || input === "touch" ? input : "mouse";

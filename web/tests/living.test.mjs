@@ -110,8 +110,13 @@ test("the chain moves forward on persisted state alone", () => {
   assert.equal(goals.currentStep(p).id, "sight");
   p.stats.sighted.push("turtle");
   p.stats.landmarks.push("lm-3");
+  assert.equal(goals.currentStep(p).id, "casing2");
   p.upgrades.pressure = 2;
+  assert.equal(goals.currentStep(p).id, "twilight");
   p.stats.deepest = 260;
+  assert.equal(goals.currentStep(p).id, "casing3");
+  p.upgrades.pressure = 5;
+  p.stats.deepest = 1000;
   assert.equal(goals.currentStep(p), null, "a veteran has no chain left to follow");
 });
 
@@ -303,8 +308,8 @@ test("the logbook offers research after the tutorial and recognizes a complete c
   p.stats.fishSold = 1;
   p.stats.sighted = ["turtle"];
   p.stats.landmarks = ["lm-0"];
-  p.stats.deepest = 250;
-  p.upgrades.pressure = 2;
+  p.stats.deepest = 1000;
+  p.upgrades.pressure = 5;
   const species = [{ index: 0, name: "test fish", rarity: "common", zone: { top: 0, bottom: 90, name: "Shelf" } }];
   const book = new Logbook({ profile: p, ecology: { species }, stats: { pressureRating: 240 } });
   assert.match(book.objective().text, /research · catch test fish/);

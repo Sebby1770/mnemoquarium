@@ -718,7 +718,7 @@ export class Garden {
 
         const x = cx + Math.cos(a) * d;
         const z = cz + Math.sin(a) * d;
-        if (x * x + z * z > SEA.worldRadius * SEA.worldRadius) continue;
+        if (x * x + z * z > SEA.worldRadius * SEA.worldRadius || world.seabed.kept(x, z)) continue;
         const y = world.heightAt(x, z);
         const depth = -y;
         if (chance >= suits(kind, depth)) continue;

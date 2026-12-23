@@ -1268,7 +1268,9 @@ export class FishManager {
        that, and creeping up with the lamps off must actually work. */
     const lit = sub.lightsOn ? 1.35 : 1;
     const rush = 1 + Math.min(1.1, sub.speed * 0.045);
-    const fearRange = lerp(5.5, 15, sp.skittish) * lit * rush;
+    // Once you have its word back, a species has no reason to run from you.
+    const calm = this.game.story && this.game.story.knows(sp.index) ? 0.3 : 1;
+    const fearRange = lerp(5.5, 15, sp.skittish) * lit * rush * calm;
     const fear2 = fearRange * fearRange;
     // Alarm is what turns a loose school into a bait ball: pull hard to the
     // centre, stop minding your neighbours, and start to spin.

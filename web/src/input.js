@@ -29,6 +29,7 @@ const CONFIRM = {
   paused: ["btn-resume"],
   station: ["btn-undock"],
   dead: ["btn-revive"],
+  ending: ["btn-skip", "btn-stay"],
 };
 
 function pressed(button) {
@@ -51,7 +52,8 @@ function firstPad() {
 function clickVisible(ids) {
   for (const id of ids) {
     const node = document.getElementById(id);
-    if (node && !node.hidden && !node.disabled && node.offsetParent !== null) {
+    // Not offsetParent: that is null for anything fixed, on screen or not.
+    if (node && !node.hidden && !node.disabled && node.getClientRects().length) {
       node.click();
       return true;
     }

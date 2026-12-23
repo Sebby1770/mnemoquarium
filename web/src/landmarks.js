@@ -416,8 +416,7 @@ export class Landmarks {
       const dsz = z - station.z;
       if (dsx * dsx + dsz * dsz < 300 * 300) continue;
 
-      const y = world.heightAt(x, z);
-      const depth = -y;
+      const depth = -world.heightAt(x, z);
       if (depth < rule.min || depth > rule.max) continue;
 
       // Not on a wall.
@@ -433,12 +432,17 @@ export class Landmarks {
       }
       if (clash) continue;
 
+      // Not in the door's light either. Moved and not refused, because refusing
+      // one would move every other one in the sea.
+      const at = world.seabed.clearOf(x, z, 150);
+      // The grid it was chosen by is a coarse one. Stand it on the real floor.
+      const y = world.sampleHeight(at.x, at.z);
       this.all.push({
         id: `lm-${this.all.length}`,
         kind,
         name: LANDMARK_KINDS[kind].label,
-        position: new THREE.Vector3(x, y, z),
-        depth,
+        position: new THREE.Vector3(at.x, y, at.z),
+        depth: -y,
         radius: 60,
         found: false,
         blurb: LINES[kind],

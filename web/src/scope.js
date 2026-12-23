@@ -286,6 +286,33 @@ export class Scope {
       c.stroke();
     }
 
+    /* Whatever answered the last ping in words: where it is if it is on the
+       dial, and which way if it is not. */
+    const story = game.story;
+    for (const reply of story ? story.replies : []) {
+      const fade = story.fadeOf(reply);
+      if (fade <= 0) continue;
+      spot(reply.word.x, reply.word.z);
+      const pulse = 0.72 + 0.28 * Math.sin(this.time * 4 + reply.word.index);
+      c.strokeStyle = `hsla(${Math.round(reply.word.hue)}, 85%, 70%, ${(fade * pulse).toFixed(3)})`;
+      if (_at.d < this.range) {
+        const at = dialAt(_at.d, this.range) * field;
+        c.lineWidth = 1.5 * u;
+        for (const ring of [4, 7.5]) {
+          c.beginPath();
+          c.arc(_at.x * at, _at.y * at, ring * u, 0, TAU);
+          c.stroke();
+        }
+      } else {
+        const a = Math.atan2(_at.y, _at.x);
+        const half = 0.08 + reply.strength * 0.22;
+        c.lineWidth = 4 * u;
+        c.beginPath();
+        c.arc(0, 0, r - 7.5 * u, a - half, a + half);
+        c.stroke();
+      }
+    }
+
     /* Home, and wherever you are meant to be going. */
     const point = (x, z, colour, home) => {
       spot(x, z);
