@@ -15,7 +15,6 @@ import {
   SUB,
   WEAPONS,
   UPGRADES,
-  HOTKEYS,
   zoneIndex,
 } from "./config.js";
 import {
@@ -36,7 +35,9 @@ import {
 import { bearingOf, compassPoint, formatRange } from "./nav.js";
 import { AMBIENT_KINDS } from "./ambient.js";
 import { Ladder } from "./ladder.js";
+import { actionFor } from "./prefs.js";
 import { Scope } from "./scope.js";
+import { keepSea, mountSettings } from "./settings.js";
 import { STAMPS, STAMP_LABELS, codexProgress, deepMark, recommendedRefit, stampsFor } from "./goals.js";
 import { blank, joinParts } from "./words.js";
 
@@ -571,6 +572,15 @@ export class HUD {
     if (sensRow && sensRow.parentNode) sensRow.after(qualityRow);
     else this.panels.pause.querySelector(".panel-inner")?.appendChild(qualityRow);
     this.made.push(qualityRow);
+    this.timers.push(mountSettings(qualityRow.parentNode, qualityRow));
+    const keep = elem("button", "linkish keep-sea", "keep a copy of this sea in a file");
+    keep.type = "button";
+    click(keep, () => {
+      this.game.persist(true);
+      if (keepSea(this.game.profile)) this.toast("a copy of this sea is in your downloads");
+    });
+    qualityRow.parentNode.appendChild(keep);
+    this.made.push(keep);
 
     // Ticking the box is a choice, and a choice outlives the default.
     const soundChosen = () => {
@@ -599,7 +609,7 @@ export class HUD {
   handleKey(ev, down) {
     if (ev.repeat) return;
     // The hold drawer is the HUD's own; nothing else in the game owns it.
-    if (HOTKEYS.cargo.includes(ev.code)) {
+    if (actionFor(ev.code) === "cargo") {
       if (this.mode !== "dive" && down) return;
       ev.preventDefault();
       this.setCargoOpen(down && this.mode === "dive");

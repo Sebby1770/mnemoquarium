@@ -13,6 +13,7 @@ import * as THREE from "three";
 
 import { DOOR, frameGeometry } from "./door.js";
 import { Lettering } from "./lettering.js";
+import { still } from "./prefs.js";
 import { clamp, clamp01, lerp, makeRng, smootherstep, smoothstep } from "./util.js";
 import { joinParts, wrapPhrase } from "./words.js";
 
@@ -116,7 +117,7 @@ export class Passage {
     this.active = true;
     this.landed = false;
     this.time = 0;
-    this.still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.still = still();
 
     // The lost words, in the order they were said, each with its own colour.
     this.beats = words.map((w) => ({ text: w.word, hue: w.hue, note: w.index, said: false }));

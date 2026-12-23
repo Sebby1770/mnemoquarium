@@ -618,3 +618,26 @@ function writeRaw(ls, key, payload) {
     return false;
   }
 }
+
+/* ------------------------------------------------------------ on paper */
+
+/* One sea as a file you can keep. Browsers forget; this is the only copy that
+   survives a cleared cache or a new machine. */
+export function packSea(profile) {
+  const sea = migrate(JSON.parse(JSON.stringify(profile || null)));
+  return sea && sea.phrase ? JSON.stringify({ mnemoquarium: 1, sea }, null, 1) : "";
+}
+
+/* -> a clean profile, or null if it was never one of ours. It goes through the
+   same gate as a save off the disk, so a file can only carry what a save can. */
+export function unpackSea(raw) {
+  if (typeof raw !== "string" || raw.length > 2e6) return null;
+  try {
+    const file = JSON.parse(raw);
+    if (!isPlainObject(file) || file.mnemoquarium !== 1 || !isPlainObject(file.sea)) return null;
+    const sea = migrate(file.sea);
+    return sea && sea.phrase ? sea : null;
+  } catch (err) {
+    return null;
+  }
+}

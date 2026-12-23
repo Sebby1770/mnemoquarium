@@ -11,9 +11,11 @@
 import { RARITY, SITE, ZONES, zoneIndex } from "./config.js";
 import { formatCredits, formatDepth } from "./util.js";
 import { Ecology } from "./ecology.js";
-import { clearProfile, listSeas, loadProfile, loadSea } from "./save.js";
+import { clearProfile, listSeas, loadProfile, loadSea, saveProfile, unpackSea } from "./save.js";
 import { watchMenuPad } from "./input.js";
 import { dailyPhrase, dayKey } from "./daily.js";
+import { dressPage, learnLayout, onPrefs } from "./prefs.js";
+import { keepSea, mountSettings } from "./settings.js";
 import { shareOutcome, shareSea } from "./share.js";
 import { pageview, track } from "./analytics.js";
 
@@ -67,6 +69,10 @@ const els = {
   support: $("start-support"),
   communityWrap: $("start-community-wrap"),
   community: $("start-community"),
+  settings: $("start-settings"),
+  keep: $("start-keep"),
+  bring: $("start-bring"),
+  file: $("start-file"),
   note: $("start-note"),
   loading: $("loading"),
   loadingText: $("loading-text"),
@@ -265,6 +271,29 @@ function renderSeas() {
   els.seasList.replaceChildren(frag);
 }
 
+/* A sea out of a file. It never lands on top of a run you already have unless
+   you say so twice. */
+async function bringBack(file) {
+  const sea = file && file.size < 2e6 ? unpackSea(await file.text()) : null;
+  if (!sea) {
+    say("that is not one of these seas.");
+    return;
+  }
+  const put = () => {
+    saveProfile(sea);
+    selectSea(sea.phrase);
+    say(`"${sea.phrase}" is back, the way you left it.`);
+  };
+  const mine = loadSea(sea.phrase);
+  if (!mine) {
+    put();
+    return;
+  }
+  const how = (p) => `${formatDepth(p.stats.deepest)} deep, ${formatCredits(p.credits)} cr`;
+  say(`you already have that sea here: ${how(mine)}. the file is ${how(sea)}.`);
+  arm(els.bring, "replace it with the file?", put);
+}
+
 /* ------------------------------------------------------------------ boot -- */
 
 async function boot(seaPhrase, profile) {
@@ -349,6 +378,24 @@ function init() {
   if (SITE.community && els.community) {
     els.community.href = SITE.community;
     els.communityWrap.hidden = false;
+  }
+
+  dressPage();
+  learnLayout();
+  onPrefs(() => dressPage());
+  if (els.settings) {
+    mountSettings(els.settings);
+    els.keep.addEventListener("click", () => {
+      say(saved && keepSea(saved) ? "a copy is in your downloads." : "nothing saved on this sea yet.");
+    });
+    els.bring.addEventListener("click", () => {
+      if (armed && armed.button === els.bring) arm(els.bring);
+      else els.file.click();
+    });
+    els.file.addEventListener("change", () => {
+      bringBack(els.file.files[0]);
+      els.file.value = "";
+    });
   }
 
   // A controller can dive from the menu; the game takes the pad over once it exists.

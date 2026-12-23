@@ -11,6 +11,7 @@
 import * as THREE from "three";
 import { Canopy } from "./canopy.js";
 import { SEA, SUB, HOTKEYS, zoneForDepth } from "./config.js";
+import { actionFor, prefs, still } from "./prefs.js";
 import { clamp, clamp01, damp, lerp, smoothstep, wrapAngle, TAU } from "./util.js";
 
 /* Scratch. The per-frame path allocates nothing, so every vector it needs is
@@ -72,10 +73,6 @@ const PROBES = [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0]];
 
 /* Code -> action, built once from the hotkey table so rebinding is a config
    edit rather than a switch statement edit. */
-const ACTION_BY_CODE = new Map();
-for (const action of Object.keys(HOTKEYS)) {
-  for (const code of HOTKEYS[action]) ACTION_BY_CODE.set(code, action);
-}
 
 /* Keys the browser would rather use for something else. */
 /* Where the boat waits on the clamps, relative to the station: in front of the
@@ -83,6 +80,8 @@ for (const action of Object.keys(HOTKEYS)) {
 const BAY_PARK = [0, -9.3, 37];
 
 const SWALLOW = new Set(["Space", "Tab", "KeyC", "ControlLeft", "ShiftLeft"]);
+// Any key that is not a letter or a number may mean something to the page too.
+const swallows = (code) => SWALLOW.has(code) || !/^(Key|Digit)/.test(code);
 
 const CREAK_LINES = [
   "something in the frame gives, a little.",
@@ -219,7 +218,7 @@ export class Submarine {
     this.cockpitOffset = new THREE.Vector3(0, 0.65, -1.7);
     cam.position.copy(this.cockpitOffset);
     cam.rotation.set(0, 0, 0);
-    this.baseFov = cam.isPerspectiveCamera ? cam.fov : 62;
+    this.baseFov = prefs.fov;
     this.object.add(cam);
   }
 
@@ -444,7 +443,7 @@ export class Submarine {
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
     if (e.metaKey) return;
 
-    const action = ACTION_BY_CODE.get(e.code);
+    const action = actionFor(e.code);
     if (action === "pause") {
       const mode = this.game.mode;
       if (mode === "dive") this.game.setMode("paused");
@@ -454,7 +453,7 @@ export class Submarine {
     }
 
     if (!this.inputEnabled || !action) return;
-    if (SWALLOW.has(e.code)) e.preventDefault();
+    if (swallows(e.code)) e.preventDefault();
 
     switch (action) {
       case "forward": case "back": case "left": case "right":
@@ -491,9 +490,9 @@ export class Submarine {
   }
 
   handleKeyUp(e) {
-    const action = ACTION_BY_CODE.get(e.code);
+    const action = actionFor(e.code);
     if (!action) return;
-    if (SWALLOW.has(e.code)) e.preventDefault();
+    if (swallows(e.code)) e.preventDefault();
     if (action === "dock") {
       this.keys.dock = false;
       this.dockHold = 0;
@@ -1333,7 +1332,8 @@ export class Submarine {
 
     if (cam.isPerspectiveCamera) {
       const ratio = clamp01(this.speed / Math.max(1, this.stats.maxSpeed));
-      const target = this.baseFov + ratio * FOV_SPEED_GAIN + (this.boosting ? FOV_BOOST_GAIN : 0);
+      // Speed widens the window, unless you have asked it to keep still.
+      const target = this.baseFov + (still() ? 0 : ratio * FOV_SPEED_GAIN + (this.boosting ? FOV_BOOST_GAIN : 0));
       const next = damp(cam.fov, target, 3.6, dt);
       if (Math.abs(next - cam.fov) > 0.01) {
         cam.fov = next;

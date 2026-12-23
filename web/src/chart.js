@@ -13,7 +13,8 @@
  * The bathymetry is drawn once, the first time it is opened; everything on
  * top of it is redrawn only when something moves. */
 
-import { SEA, ZONES, HOTKEYS } from "./config.js";
+import { SEA, ZONES } from "./config.js";
+import { actionFor } from "./prefs.js";
 import { clamp, formatCredits, formatDepth } from "./util.js";
 import { LANDMARK_KINDS } from "./landmarks.js";
 import { bearingOf, compassPoint, formatRange, rumourCentre } from "./nav.js";
@@ -97,7 +98,10 @@ export class Chart {
     const head = el("header", "chart-head");
     const titles = el("div");
     titles.append(el("p", "eyebrow", "sea chart"), el("h2", null, "Where you have been"));
-    this.closeBtn = el("button", "chart-close", "Close · M");
+    this.closeBtn = el("button", "chart-close", "Close · ");
+    const closeKey = el("span", null, "M");
+    closeKey.dataset.bound = "map";
+    this.closeBtn.append(closeKey);
     this.closeBtn.type = "button";
     head.append(titles, this.closeBtn);
 
@@ -130,7 +134,7 @@ export class Chart {
     voice.append(el("span", "chart-swatch chart-swatch-voice"), el("span", null, "a voice that answered your ping"));
     legend.append(rated, rumour, voice);
 
-    const help = el("p", "hint", "Scroll to zoom, drag to pan, double-click to find the boat. M or Esc to close.");
+    const help = el("p", "hint", "Scroll to zoom, drag to pan, double-click to find the boat. Esc closes it.");
     side.append(this.readout, legend, help);
 
     body.append(stage, side);
@@ -147,7 +151,7 @@ export class Chart {
       const t = e.target;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       if (e.repeat || e.metaKey || e.ctrlKey) return;
-      const isMap = HOTKEYS.map.includes(e.code);
+      const isMap = actionFor(e.code) === "map";
       if (this.open) {
         if (isMap || e.code === "Escape") {
           e.preventDefault();

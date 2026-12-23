@@ -22,6 +22,7 @@ import * as THREE from "three";
 import { Cabin } from "./cabin.js";
 import { DockDetail } from "./dock-detail.js";
 import { SUB } from "./config.js";
+import { actionFor } from "./prefs.js";
 import { clamp, damp, formatCredits } from "./util.js";
 import { spindle } from "./geo.js";
 import { buildSubModel, fittedParts } from "./submodel.js";
@@ -183,6 +184,9 @@ const FULL_VERT = /* glsl */ `
   }`;
 
 /* ------------------------------------------------------------ the room -- */
+
+// These walk whatever else you have moved.
+const STEPS = { ArrowUp: "forward", ArrowDown: "back", ArrowLeft: "turnLeft", ArrowRight: "turnRight", ShiftRight: "boost" };
 
 export class Base {
   constructor(game) {
@@ -627,7 +631,7 @@ export class Base {
       <div class="base-dot"></div>
       <button type="button" class="base-prompt" hidden></button>
       <div class="base-foot">
-        <p class="base-help">WASD walk · Shift run · mouse look (click) · E use</p>
+        <p class="base-help"><span data-bound="forward">W</span> <span data-bound="left">A</span> <span data-bound="back">S</span> <span data-bound="right">D</span> walk · <span data-bound="boost">Shift</span> run · mouse look (click) · <span data-bound="dock">E</span> use</p>
         <p class="base-fitted"></p>
       </div>`;
     document.body.appendChild(root);
@@ -674,11 +678,12 @@ export class Base {
         return;
       }
       if (game.mode !== "base") return;
-      if (["KeyW", "KeyA", "KeyS", "KeyD", "ShiftLeft", "ShiftRight", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
-        this.keys[e.code] = down;
+      const action = STEPS[e.code] || actionFor(e.code);
+      if (["forward", "back", "left", "right", "boost", "turnLeft", "turnRight"].includes(action)) {
+        this.keys[action] = down;
         e.preventDefault();
       }
-      if (down && !e.repeat && (e.code === "KeyE" || e.code === "Enter")) {
+      if (down && !e.repeat && (action === "dock" || e.code === "Enter")) {
         e.preventDefault();
         this.interact();
       }
@@ -872,16 +877,16 @@ export class Base {
     this.lookDX = 0;
     this.lookDY = 0;
     const k = this.keys;
-    if (k.ArrowLeft) this.yaw += dt * 2;
-    if (k.ArrowRight) this.yaw -= dt * 2;
+    if (k.turnLeft) this.yaw += dt * 2;
+    if (k.turnRight) this.yaw -= dt * 2;
 
-    let f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0) + this.analog.forward;
-    let s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0) + this.analog.strafe;
+    let f = (k.forward ? 1 : 0) - (k.back ? 1 : 0) + this.analog.forward;
+    let s = (k.right ? 1 : 0) - (k.left ? 1 : 0) + this.analog.strafe;
     f = clamp(f, -1, 1);
     s = clamp(s, -1, 1);
     const mag = Math.hypot(f, s);
     if (mag > 1) { f /= mag; s /= mag; }
-    const speed = (k.ShiftLeft || k.ShiftRight || this.analog.boost) ? RUN : WALK;
+    const speed = (k.boost || this.analog.boost) ? RUN : WALK;
     const sy = Math.sin(this.yaw);
     const cy = Math.cos(this.yaw);
     // Facing is -Z at yaw 0, same as the boat.

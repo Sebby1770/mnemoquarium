@@ -11,7 +11,8 @@
  * click, the pad's right trigger or the on-screen button takes the shot:
  * one full-resolution frame, captioned, then a preview to save or share. */
 
-import { HOTKEYS, SITE, zoneForDepth } from "./config.js";
+import { SITE, zoneForDepth } from "./config.js";
+import { actionFor } from "./prefs.js";
 import { formatDepth } from "./util.js";
 import { seaLink, shareOutcome, shareSea } from "./share.js";
 import { track } from "./analytics.js";
@@ -69,7 +70,11 @@ export class PhotoMode {
     bar.id = "photo-bar";
     bar.hidden = true;
     bar.append(el("span", "photo-title", "photo mode"));
-    bar.append(el("span", "photo-help", "look around · Enter or click to take · P to leave"));
+    const help = el("span", "photo-help", "look around · Enter or click to take · ");
+    const key = el("span", null, "P");
+    key.dataset.bound = "photo";
+    help.append(key, " to leave");
+    bar.append(help);
     this.takeBtn = el("button", "photo-btn primary", "Take photo");
     this.takeBtn.type = "button";
     this.leaveBtn = el("button", "photo-btn", "Leave");
@@ -130,7 +135,7 @@ export class PhotoMode {
         if (e.code === "Escape") this.closePreview(false);
         return;
       }
-      if (HOTKEYS.photo.includes(e.code)) {
+      if (actionFor(e.code) === "photo") {
         e.preventDefault();
         this.toggle();
       } else if (this.active && (e.code === "Enter" || e.code === "NumpadEnter")) {

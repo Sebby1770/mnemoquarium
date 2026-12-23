@@ -86,6 +86,8 @@ modules disagree the one that broke this file is wrong.
 | `src/passage.js` | agent | `Passage` — what is on the other side: its own scene and camera, drawn in mode "ending". Skippable, and has a still version for reduced motion |
 | `src/contracts.js` | agent | `writeSlip, readable, wording, standing, advance, complete, KINDS, SLOTS` — paid work as plain data: what a slip can ask for, what it pays, and what it makes of an event. Pure |
 | `src/board.js` | agent | `Board` — `game.board`: the three slips up today, the ones you took, and paying for them on the clamps. Listens to the bus; kept in `profile.board` |
+| `src/prefs.js` | agent | `prefs, setPrefs, onPrefs, bind, resetKeys, actionFor, keyFor, keyName, still, dressPage, clean` — what belongs to the player and not to the sea: keys, field of view, size, movement. One slot, `mnemoquarium.prefs.v1`. Anything that listens for a key asks `actionFor(code)`; anything that names one asks `keyFor(action)` or carries `data-bound` |
+| `src/settings.js` | agent | `mountSettings(parent, anchor)` — the rows for all of that, on the pause screen and the menu |
 
 ## The `game` object
 

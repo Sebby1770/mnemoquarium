@@ -11,17 +11,21 @@
  * compass and the Hull only ever read the answer. */
 
 import { bearingOf, compassPoint, formatRange } from "./nav.js";
+import { keyFor } from "./prefs.js";
 
 /* The words for each control, for whatever the player is holding. The HUD and
    the Hull rewrite their hints from this when the input changes. */
 const VERBS = {
-  mouse: { beam: "hold right mouse", fire: "click", dock: "hold E", use: "E", look: "click to look around", ping: "ping (R)", lamps: "lamps out (F)" },
-  pad: { beam: "hold LT", fire: "RT", dock: "hold d-pad up", use: "A", look: "right stick looks", ping: "ping (X)", lamps: "lamps out (Y)" },
-  touch: { beam: "hold BEAM", fire: "FIRE", dock: "hold DOCK", use: "tap", look: "drag to look", ping: "tap SONAR", lamps: "tap LAMPS to put them out" },
+  mouse: { beam: "hold right mouse", fire: "click", dock: "hold E", use: "E", look: "click to look around", ping: "ping (R)", lamps: "lamps out (F)", chart: "the chart (M)" },
+  pad: { beam: "hold LT", fire: "RT", dock: "hold d-pad up", use: "A", look: "right stick looks", ping: "ping (X)", lamps: "lamps out (Y)", chart: "the chart" },
+  touch: { beam: "hold BEAM", fire: "FIRE", dock: "hold DOCK", use: "tap", look: "drag to look", ping: "tap SONAR", lamps: "tap LAMPS to put them out", chart: "the chart" },
 };
 
 export function verbs(input) {
-  return VERBS[input] || VERBS.mouse;
+  if (VERBS[input] && input !== "mouse") return VERBS[input];
+  // The keys may have been moved, so their names are asked for every time.
+  const dock = keyFor("dock");
+  return { ...VERBS.mouse, dock: `hold ${dock}`, use: dock, ping: `ping (${keyFor("sonar")})`, lamps: `lamps out (${keyFor("lights")})`, chart: `the chart (${keyFor("map")})` };
 }
 
 function depthOf(profile) {
@@ -230,7 +234,7 @@ export function objectiveFor(step, ctx) {
         out.text = `a ${String(ctx.rumour.name || "place").toLowerCase()} is rumoured ${towards(here, ctx.rumour)} · ${Math.round(ctx.rumour.depth)} m`;
         out.target = ctx.rumour;
       } else {
-        out.text = "find a landmark — the chart (M) has rumours on it";
+        out.text = `find a landmark — ${v.chart} has rumours on it`;
       }
       break;
     default:

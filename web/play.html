@@ -98,14 +98,14 @@
 
       <div id="scope-dial" aria-hidden="true">
         <canvas id="scope" width="248" height="248"></canvas>
-        <kbd>R</kbd>
+        <kbd data-bound="sonar">R</kbd>
       </div>
       <div id="ladder" aria-hidden="true"></div>
       <ul id="log" class="log"></ul>
       <div id="toast"></div>
       <div id="objective"></div>
       <p id="phrase-line" hidden></p>
-      <p id="hint-dock" hidden>Hold <kbd>E</kbd> to dock at the Hull</p>
+      <p id="hint-dock" hidden>Hold <kbd data-bound="dock">E</kbd> to dock at the Hull</p>
     </div>
 
     <!-- ------------------------------------------------------------- panels -->
@@ -139,12 +139,22 @@
         <div class="menu-extras">
           <details id="start-controls">
             <summary>Controls</summary>
-            <p class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> thrust · <kbd>Space</kbd> rise · <kbd>C</kbd> dive · <kbd>Shift</kbd> boost · mouse look · <kbd>LMB</kbd> fire · <kbd>RMB</kbd> capture beam · <kbd>1</kbd>–<kbd>4</kbd> weapons · <kbd>Q</kbd> / wheel next weapon · <kbd>F</kbd> lights · <kbd>R</kbd> sonar · <kbd>M</kbd> chart · <kbd>P</kbd> photo · <kbd>V</kbd> walk inside · <kbd>E</kbd> dock · <kbd>Tab</kbd> hold · <kbd>Esc</kbd> pause</p>
+            <p class="keys"><kbd data-bound="forward">W</kbd><kbd data-bound="left">A</kbd><kbd data-bound="back">S</kbd><kbd data-bound="right">D</kbd> thrust · <kbd data-bound="up">Space</kbd> rise · <kbd data-bound="down">C</kbd> dive · <kbd data-bound="boost">Shift</kbd> boost · mouse look · <kbd>LMB</kbd> fire · <kbd>RMB</kbd> capture beam · <kbd>1</kbd>–<kbd>4</kbd> weapons · <kbd data-bound="cycle">Q</kbd> / wheel next weapon · <kbd data-bound="lights">F</kbd> lights · <kbd data-bound="sonar">R</kbd> sonar · <kbd data-bound="map">M</kbd> chart · <kbd data-bound="photo">P</kbd> photo · <kbd data-bound="cabin">V</kbd> walk inside · <kbd data-bound="dock">E</kbd> dock · <kbd data-bound="cargo">Tab</kbd> hold · <kbd>Esc</kbd> pause</p>
           </details>
 
           <details id="start-seas" hidden>
             <summary>Your seas</summary>
             <div id="start-seas-list" class="seas-list"></div>
+          </details>
+
+          <details id="start-settings">
+            <summary>Settings and saved copies</summary>
+            <p class="hint">Seas are kept in this browser. A copy in a file survives a cleared cache, and opens on another machine.</p>
+            <div class="sea-links sea-files">
+              <button type="button" class="linkish" id="start-keep">keep a copy of this sea</button>
+              <button type="button" class="linkish" id="start-bring">bring one back from a file</button>
+              <input type="file" id="start-file" accept=".json,application/json" aria-label="A saved sea" hidden>
+            </div>
           </details>
 
           <details id="start-advanced">
@@ -211,7 +221,7 @@
       <div class="panel-inner">
         <h2>Hold</h2>
         <div id="cargo-list" class="stack"></div>
-        <p class="hint">Release <kbd>Tab</kbd> to close. Cargo sells at the Hull.</p>
+        <p class="hint">Release <kbd data-bound="cargo">Tab</kbd> to close. Cargo sells at the Hull.</p>
       </div>
     </div>
 
@@ -221,7 +231,7 @@
         <div id="pause-stats" class="stats"></div>
         <div class="start-actions">
           <button type="button" class="primary" id="btn-resume">Resume</button>
-          <button type="button" id="btn-cabin">Walk inside submarine · V</button>
+          <button type="button" id="btn-cabin">Walk inside submarine · <span data-bound="cabin">V</span></button>
           <button type="button" id="btn-abandon">Surface (lose the hold)</button>
         </div>
         <label class="row-toggle"><input type="checkbox" id="toggle-sound"> Enable sound · quiet mix</label>

@@ -23,6 +23,7 @@ import { SkyAndSea } from "./sky.js";
 import { PostFX } from "./post.js";
 import { HUD } from "./hud.js";
 import { Board } from "./board.js";
+import { actionFor, dressPage, learnLayout, onPrefs, prefs, still } from "./prefs.js";
 import { Chart } from "./chart.js";
 import { ResolutionGovernor, pixelRatioFor } from "./quality.js";
 import { InputDevices } from "./input.js";
@@ -84,7 +85,7 @@ export class Game {
     this.renderer.toneMappingExposure = 1.04;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(78, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 1400);
+    this.camera = new THREE.PerspectiveCamera(prefs.fov, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 1400);
     this.clock = new THREE.Clock();
 
     /* ---- subsystems, in the order the contract fixes -------------------- */
@@ -147,6 +148,10 @@ export class Game {
     this.deadCause = null;
 
     this._bind();
+    // Every key named anywhere on the page, now that all of it is built.
+    dressPage();
+    learnLayout();
+    this.offs.push(onPrefs(() => this.applyPrefs()));
   }
 
   /* ===================================================================== */
@@ -170,7 +175,7 @@ export class Game {
     };
     this._onUnload = () => this.persist(true);
     this._onCabinKey = (e) => {
-      if (e.code !== "KeyV" || e.repeat || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || "")) return;
+      if (actionFor(e.code) !== "cabin" || e.repeat || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || "")) return;
       e.preventDefault();
       if (this.base.area === "cabin" && this.mode === "base") this.base.takeHelm();
       else this.enterCabin();
@@ -181,6 +186,15 @@ export class Game {
     window.addEventListener("orientationchange", this._onResize);
     document.addEventListener("visibilitychange", this._onVisibility);
     window.addEventListener("pagehide", this._onUnload);
+  }
+
+  /* Your own settings changed: the window, the instruments, what may move. */
+  applyPrefs() {
+    dressPage();
+    this.vfx.shakeScale = still() ? 0.25 : 1;
+    this.sub.baseFov = prefs.fov;
+    this.camera.fov = prefs.fov;
+    this.resize();
   }
 
   resize() {

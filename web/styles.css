@@ -1027,7 +1027,7 @@ button[data-armed="1"] {
 }
 .menu-extras summary::-webkit-details-marker { display: none; }
 .menu-extras summary::before { content: "+ "; color: var(--accent); }
-.menu-extras details[open] summary::before { content: "\2212 "; }
+.menu-extras details[open] > summary::before { content: "\2212 "; }
 .menu-extras summary:hover { color: var(--text); }
 .menu-extras .keys { margin: 0.3rem 0 0.6rem; }
 .menu-extras .hint { margin: 0.4rem 0 0.7rem; }
@@ -1753,12 +1753,19 @@ body[data-photo="1"] .touch-stick-zone { visibility: hidden !important; opacity:
   #readout-zone-blurb { display: none; }
 }
 
+/* Before any script has run the browser's own answer stands; after that
+   prefs.js has asked, and may have been told otherwise. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  :root:not([data-motion="full"]) *, :root:not([data-motion="full"]) *::before, :root:not([data-motion="full"]) *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+[data-motion="less"] *, [data-motion="less"] *::before, [data-motion="less"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }
 
 /* The refit bay is a physical boat preview, not just a price list. */
@@ -1899,11 +1906,9 @@ body[data-photo="1"] .touch-stick-zone { visibility: hidden !important; opacity:
 #panel-ending .stat-rows { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 #panel-ending button.primary { border-color: rgba(255, 201, 138, 0.55); background: linear-gradient(180deg, rgba(110, 70, 34, 0.9), rgba(62, 38, 18, 0.92)); color: #fff1de; }
 
-@media (prefers-reduced-motion: reduce) {
-  /* The rule above ends every animation at once, and this one ends invisible. */
-  #phrase-line.on { animation: none; opacity: 1; }
-  #phrase-line .fresh { animation: none; }
-}
+/* The rule above ends every animation at once, and this one ends invisible. */
+[data-motion="less"] #phrase-line.on { animation: none; opacity: 1; }
+[data-motion="less"] #phrase-line .fresh { animation: none; }
 
 /* ------------------------------------------------------------ the notice board
    Paper, because everything else at the Hull is glass. */
@@ -1953,3 +1958,15 @@ body[data-photo="1"] .touch-stick-zone { visibility: hidden !important; opacity:
   .slips { grid-template-columns: minmax(0, 1fr); }
   .slip { min-height: 0; }
 }
+
+/* ------------------------------------------------------- your own settings */
+.row-value { min-width: 3.2rem; text-align: right; font-family: var(--mono); font-size: 0.78rem; color: var(--dim); }
+.keys-list { margin-top: 0.7rem; }
+.keys-list > summary { cursor: pointer; color: var(--text); }
+.keys-list .hint { margin: 0.6rem 0 0.3rem; min-height: 1.3em; }
+.keys-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.3rem 0.7rem; margin-top: 0.7rem; }
+.key-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.42rem 0.6rem; font-size: 0.82rem; text-align: left; }
+.key-row[data-waiting] { border-color: var(--amber); }
+.key-row[data-waiting] kbd { color: var(--amber); }
+.keep-sea { margin-top: 0.9rem; }
+@media (max-width: 480px) { .keys-grid { grid-template-columns: minmax(0, 1fr); } }
