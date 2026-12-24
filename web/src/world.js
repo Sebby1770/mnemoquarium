@@ -13,7 +13,9 @@
 import * as THREE from "three";
 import { SCENERY, SEA, ZONES, zoneForDepth } from "./config.js";
 import { mergeGeometries, weldVertices } from "./geo.js";
+import { Seabed } from "./seabed.js";
 import { stationPush } from "./walk.js";
+import { layOut } from "./words.js";
 import {
   TAU,
   clamp,
@@ -23,7 +25,6 @@ import {
   smootherstep,
   damp,
   fbm2D,
-  ridge2D,
   makeRng,
   randRange,
 } from "./util.js";
@@ -144,7 +145,7 @@ function profileFraction(r) {
 }
 
 /* A soft round dot. Everything that glows down here uses this one texture:
-   snow, beacons, polyp haze. Generated, never loaded — no asset files. */
+   snow, beacons. Generated, never loaded — no asset files. */
 function makeGlowTexture(size = 64, core = 0.16) {
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -297,40 +298,6 @@ function placeGeo(geo, x, y, z, dir, scale) {
 }
 
 /* ------------------------------------------------------------ flora makers */
-
-
-
-
-/* Tube worms: a fist of stiff tubes with a lit crown. Returns the dark body
-   and the additive crowns separately so they can share instance matrices. */
-function buildWorms(rng, tubeLow, tubeHigh) {
-  const tubes = [];
-  const crowns = [];
-  const n = 4 + rng.randrange(4);
-  for (let i = 0; i < n; i += 1) {
-    const yaw = rng.random() * TAU;
-    const lean = randRange(rng, 0.08, 0.46);
-    const len = randRange(rng, 0.8, 2.3);
-    const rad = randRange(rng, 0.07, 0.13);
-    const dir = new THREE.Vector3(
-      Math.sin(yaw) * Math.sin(lean),
-      Math.cos(lean),
-      Math.cos(yaw) * Math.sin(lean),
-    );
-    const ox = randRange(rng, -0.5, 0.5);
-    const oz = randRange(rng, -0.5, 0.5);
-    const tube = new THREE.CylinderGeometry(rad * 0.8, rad * 1.25, len, 5, 1, true);
-    tube.translate(0, len / 2, 0);
-    tubes.push(placeGeo(tube, ox, 0, oz, dir, 1));
-    const crown = new THREE.SphereGeometry(rad * 1.7, 6, 4);
-    crown.translate(ox + dir.x * len, dir.y * len, oz + dir.z * len);
-    crowns.push(crown);
-  }
-  return {
-    body: paintByHeight(mergeGeos(tubes), tubeLow, tubeHigh, 0.2),
-    crown: mergeGeos(crowns),
-  };
-}
 
 /* A wreck. Nobody says whose. Half a hull, some ribs, a mast that went over. */
 
@@ -610,14 +577,33 @@ function patchMoss(material) {
         vMossP = (modelMatrix * mossP).xyz;
         vMossN = normalize(mat3(modelMatrix) * mossN);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vMossN;\nvarying vec3 vMossP;")
+      .replace("#include <common>", `#include <common>
+        varying vec3 vMossN;
+        varying vec3 vMossP;
+        float mossHash(vec2 p) {
+          vec3 q = fract(vec3(p.xyx) * 0.1031);
+          q += dot(q, q.yzx + 33.33);
+          return fract((q.x + q.y) * q.z);
+        }
+        float mossNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mossHash(i), mossHash(i + vec2(1.0, 0.0)), f.x),
+            mix(mossHash(i + vec2(0.0, 1.0)), mossHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
         {
           float up = smoothstep(0.35, 0.85, normalize(vMossN).y);
           float sun = 1.0 - smoothstep(30.0, 280.0, -vMossP.y);
-          float grain = fract(sin(dot(floor(vMossP.xz * 1.7), vec2(12.9898, 78.233))) * 43758.5453);
-          vec3 moss = mix(vec3(0.2, 0.34, 0.16), vec3(0.42, 0.46, 0.2), grain);
-          diffuseColor.rgb = mix(diffuseColor.rgb, moss * (0.8 + grain * 0.4), up * sun * 0.62);
+          // Patches you could lie down on, and a nap fine enough to be a surface.
+          float patchy = smoothstep(0.3, 0.72, mossNoise(vMossP.xz * 0.42) * 0.65 + mossNoise(vMossP.xz * 1.3) * 0.35);
+          float grain = mossNoise(vMossP.xz * 4.6) * 0.6 + mossNoise(vMossP.xz * 13.0) * 0.4;
+          vec3 moss = mix(vec3(0.13, 0.26, 0.12), vec3(0.4, 0.44, 0.17), grain);
+          vec3 crust = mix(vec3(0.42, 0.24, 0.24), vec3(0.52, 0.4, 0.33), grain);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(crust, moss, patchy) * (0.7 + grain * 0.55),
+            up * sun * (0.38 + patchy * 0.38));
           // Deeper down the tops pale with silt instead.
           float silt = up * smoothstep(200.0, 600.0, -vMossP.y);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.48, 0.44), silt * 0.35);
@@ -651,6 +637,37 @@ function patchSway(material, time, amp = 1) {
         }`);
   };
   return material;
+}
+
+/* Marine snow, lit by whatever is actually shining on it: all of it while there
+   is daylight, and only what drifts through the beams once there is not. The
+   far flakes go blue and then go out, like everything else in the water. */
+function patchSnow(material, uniforms) {
+  material.fog = false;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>
+        uniform float uSnowDay;
+        uniform vec4 uSnowLamp;
+        uniform vec3 uSnowAim;
+        uniform vec3 uAbsorb;
+        varying vec4 vSnowLit;`)
+      .replace("#include <project_vertex>", `#include <project_vertex>
+        {
+          vec3 away = (modelMatrix * vec4(transformed, 1.0)).xyz - uSnowLamp.xyz;
+          float span = max(length(away), 0.01);
+          float beam = uSnowLamp.w > 0.5
+            ? smoothstep(0.74, 0.95, dot(away / span, uSnowAim)) * exp(-span / (uSnowLamp.w * 0.42))
+            : 0.0;
+          vSnowLit.rgb = exp(-uAbsorb * max(-mvPosition.z, 0.0));
+          vSnowLit.a = mix(0.035 + beam * 0.8, 1.0, uSnowDay);
+        }`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec4 vSnowLit;")
+      .replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor *= vSnowLit;");
+  };
+  material.customProgramCacheKey = () => "marine-snow";
 }
 
 /* Giant kelp: a stipe with blades off it all the way up and a float at each
@@ -914,49 +931,10 @@ export class SeaWorld {
     this._materials = new Set();
     this._textures = new Set();
 
-    /* Seeded shape parameters for the canyon — one per phrase, so a trench
-       learned once stays learned. */
-    const shapeRng = makeRng(this.seed, "deep-shape");
-    const angle = shapeRng.random() * Math.PI;
-    this.canyonCos = Math.cos(angle);
-    this.canyonSin = Math.sin(angle);
-    this.canyonPhaseA = shapeRng.random() * TAU;
-    this.canyonPhaseB = shapeRng.random() * TAU;
-    this.canyonPhaseC = shapeRng.random() * TAU;
-    this.canyonAmpA = randRange(shapeRng, 150, 280);
-    this.canyonAmpB = randRange(shapeRng, 70, 160);
-
-    /* A margin, not a bowl. One direction is the shallow side — a broad
-       continental shelf you can work for a long time — and the opposite side
-       falls away early. Without this the depth is a pure function of distance
-       from the Hull and every heading is the same journey. */
-    const marginAngle = shapeRng.random() * TAU;
-    this.marginCos = Math.cos(marginAngle);
-    this.marginSin = Math.sin(marginAngle);
-
-    /* A second trench arm, so the deep is a system rather than one ditch. */
-    const armAngle = marginAngle + randRange(shapeRng, 0.7, 2.3);
-    this.armCos = Math.cos(armAngle);
-    this.armSin = Math.sin(armAngle);
-    this.armPhase = shapeRng.random() * TAU;
-    this.armAmp = randRange(shapeRng, 120, 240);
-
-    /* Seamounts: isolated peaks off the deep floor. Some break up into the
-       twilight, which makes them visible from a long way out and worth the
-       swim. */
-    this.seamounts = [];
-    const mounts = 9 + shapeRng.randrange(4);
-    for (let i = 0; i < mounts; i += 1) {
-      const a = shapeRng.random() * TAU;
-      const rad = lerp(700, SEA.worldRadius * 0.94, Math.sqrt(shapeRng.random()));
-      this.seamounts.push({
-        x: Math.cos(a) * rad,
-        z: Math.sin(a) * rad,
-        radius: randRange(shapeRng, 180, 420),
-        height: randRange(shapeRng, 220, 760),
-        sharp: randRange(shapeRng, 1.5, 2.6),
-      });
-    }
+    this.seabed = new Seabed(this.seed);
+    /* What the phrase left on the bottom. story.js does the telling; the floor
+       only has to be the right shape for it before anything is stood on it. */
+    this.lost = layOut(this.seed, game.ecology.species, this.seabed);
 
     /* Palette state. Everything zone-coloured reads from `paletteNow`. */
     this.zone = zoneForDepth(-this.stationPosition.y);
@@ -996,111 +974,8 @@ export class SeaWorld {
 
   /* ------------------------------------------------------------- the floor */
 
-  /* The analytic seabed. Pure, seeded, and deliberately band-limited: nothing
-     in here has a wavelength shorter than about three terrain quads, so the
-     mesh built from it never lies to the collision by more than a hand. */
-  sampleHeight(x, z) {
-    const s = this.seed;
-    const r = Math.sqrt(x * x + z * z);
-    const R = SEA.worldRadius;
-
-    /* Domain warp first. Sampling noise at a position that has itself been
-       pushed around by noise is the cheapest way to stop a landscape reading
-       as symmetrical blobs — it buys creases, overhangs in silhouette, and
-       ridgelines that wander. */
-    const wx = x + fbm2D((s ^ 0x51ed270b) >>> 0, x * 0.00042, z * 0.00042, 3) * 320;
-    const wz = z + fbm2D((s ^ 0x1b56c4e9) >>> 0, x * 0.00042, z * 0.00042, 3) * 320;
-
-    /* The margin. `along` runs from -1 deep in the shelf to +1 out over the
-       basin, warped so the coastline is not a straight edge and offset so the
-       Hull sits well inside the shallow side. */
-    const along = clamp((x * this.marginCos + z * this.marginSin) / R - 0.28
-      + fbm2D((s ^ 0x2f9a1c77) >>> 0, x * 0.00055, z * 0.00055, 3) * 0.2, -1, 1);
-    const tDir = smootherstep(-0.34, 0.72, along);
-
-    /* Distance still counts, but only a fifth as much on the shelf side as on
-       the basin side. That is what buys a shallow half of the map you can work
-       for a long time and a deep half that drops away early — instead of a
-       single funnel where every heading is the same journey. */
-    const radial = smootherstep(250, R * 0.95, r);
-    let t = clamp01(radial * (0.22 + 0.78 * tDir) + tDir * 0.3);
-
-    let depth = lerp(SEA.shelfDepth, SEA.trenchDepth, t);
-
-    /* The shelf break: a real escarpment where the shelf gives up, rather than
-       a gradient. It follows the warped margin, so it reads as a coastline you
-       can fly along and navigate by. */
-    const brk = smootherstep(0.20, 0.33, t) - smootherstep(0.33, 0.46, t) * 0.25;
-    depth += brk * 210;
-
-    /* Relief, quiet on the plains and violent on the slope. */
-    const slopeBand = smoothstep(0.12, 0.42, t) * (1 - smoothstep(0.62, 0.92, t));
-    const relief = lerp(7, 54, smoothstep(140, 1400, r)) + slopeBand * 70;
-    depth += fbm2D(s, wx * 0.00171, wz * 0.00169, 5) * relief;
-
-    // Rock ridges, strongest on the slope where the sediment has run off.
-    const spine = lerp(10, 42, smoothstep(90, 1100, r)) * (0.45 + slopeBand);
-    depth -= (ridge2D((s ^ 0x9e3779b9) >>> 0, wx * 0.0029, wz * 0.0031, 3) - 0.45) * spine;
-
-    // Coarse grain, no finer than the near mesh can carry.
-    depth += fbm2D((s + 4409) >>> 0, x * 0.0125, z * 0.0125, 2) * 3.1;
-
-    /* Two trench arms that meet. Each is a meandering cut that deepens as it
-       runs out, and both keep clear of the Hull so the approach stays flyable. */
-    depth += this._trenchCut(x, z, r, this.canyonCos, this.canyonSin,
-      this.canyonPhaseA, this.canyonPhaseB, this.canyonPhaseC,
-      this.canyonAmpA, this.canyonAmpB, 130, 105, 330);
-    depth += this._trenchCut(x, z, r, this.armCos, this.armSin,
-      this.armPhase, this.armPhase * 1.7, this.armPhase * 0.6,
-      this.armAmp, this.armAmp * 0.5, 92, 70, 240);
-
-    /* Seamounts. Subtracted last among the features so a peak can stand in the
-       middle of a trench and still be a peak. */
-    for (let i = 0; i < this.seamounts.length; i += 1) {
-      const m = this.seamounts[i];
-      const dx = x - m.x;
-      const dz = z - m.z;
-      const d2 = (dx * dx + dz * dz) / (m.radius * m.radius);
-      if (d2 < 9) depth -= m.height * Math.exp(-Math.pow(d2, m.sharp * 0.5));
-    }
-
-    // Flatten a pad under each outpost. Applied last so nothing eats it.
-    depth = this._flattenPads(x, z, depth);
-
-    /* A tall seamount on a shallow bearing can otherwise punch through the
-       surface, and there is no island in this game for it to become. */
-    return -Math.max(depth, 16);
-  }
-
-  /* One meandering cut. Pulled out of sampleHeight so the trench system can
-     have more than one arm without the function turning into a wall of maths. */
-  _trenchCut(x, z, r, cos, sin, phaseA, phaseB, phaseC, ampA, ampB, width, near, far) {
-    const across = x * cos - z * sin;
-    const along = x * sin + z * cos;
-    const meander = Math.sin(along * 0.0028 + phaseA) * ampA + Math.sin(along * 0.0011 + phaseB) * ampB;
-    const halfWidth = width + Math.sin(along * 0.0017 + phaseC) * (width * 0.35);
-    const offset = Math.abs(across - meander);
-    const cut = 1 - smootherstep(halfWidth * 0.22, halfWidth, offset);
-    if (cut <= 0) return 0;
-    const sx = x - this.stationPosition.x;
-    const sz = z - this.stationPosition.z;
-    const clearStation = smoothstep(190, 560, Math.sqrt(sx * sx + sz * sz));
-    return cut * clearStation * (near + far * smoothstep(300, 1800, r));
-  }
-
-  /* Every outpost needs somewhere flat to stand. */
-  _flattenPads(x, z, depth) {
-    let out = depth;
-    const pads = this.pads || [[this.stationPosition.x, this.stationPosition.z, SEA.shelfDepth, 75, 265]];
-    for (let i = 0; i < pads.length; i += 1) {
-      const [px, pz, target, inner, outer] = pads[i];
-      const dx = x - px;
-      const dz = z - pz;
-      const pad = 1 - smootherstep(inner, outer, Math.sqrt(dx * dx + dz * dz));
-      if (pad > 0) out = lerp(out, target, pad * 0.92);
-    }
-    return out;
-  }
+  /* The analytic seabed, away from the grids below. Same phrase, same floor. */
+  sampleHeight(x, z) { return this.seabed.height(x, z); }
 
   _buildTerrain() {
     const size = SEA.terrainSize;
@@ -1160,12 +1035,13 @@ export class SeaWorld {
       dithering: true,
       fog: true,
     }));
+    this.nearTile = { value: new THREE.Vector3(0, 0, -1) };
+    this._sinkUnderTile(this.terrainMaterial);
     this.terrain = new THREE.Mesh(geo, this.terrainMaterial);
     this.terrain.name = "seabed";
     /* Across 9.6 km this sheet carries 40 m quads: fine as a horizon, far too
-       coarse underfoot. It is dropped a couple of metres so the detail mesh
-       below always wins where the two overlap, and the error is invisible at
-       the distance you ever see it from. */
+       coarse underfoot. A couple of metres down is enough to lose to the
+       detail mesh on the plains, and nowhere near enough on a slope. */
     this.terrain.position.y = -2.5;
     this.terrain.matrixAutoUpdate = false;
     this.terrain.updateMatrix();
@@ -1173,6 +1049,26 @@ export class SeaWorld {
     this.group.add(this.terrain);
 
     this._buildNearTerrain();
+  }
+
+  /* So wherever the detail tile lies, the sheet gets right out from under it.
+     Down in the trenches the two disagree by anything up to a hundred metres,
+     and the higher one is the one you see: ground that was not there, over
+     ground that was, with whatever lives on it buried. The sheet is the one of
+     the two that sits below zero, which is how the shader tells them apart. */
+  _sinkUnderTile(material) {
+    material.userData.shaderTag = "seabed";
+    material.customProgramCacheKey = () => "seabed";
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uNearTile = this.nearTile;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nuniform vec3 uNearTile;")
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+          if (modelMatrix[3].y < -1.0) {
+            vec2 off = abs(position.xz - uNearTile.xy);
+            if (max(off.x, off.y) < uNearTile.z) transformed.y -= 180.0;
+          }`);
+    };
   }
 
   /* The ground you are actually flying over: a single high-resolution tile
@@ -1309,6 +1205,8 @@ export class SeaWorld {
 
     this.near.position.set(job.x, 0, job.z);
     this.nearCentre.set(job.x, job.z);
+    // A quad in from the edge, so the join is always covered.
+    this.nearTile.value.set(job.x, job.z, this.nearHalf - this.cell);
     this.nearJob = null;
   }
 
@@ -1320,13 +1218,11 @@ export class SeaWorld {
     if (this.nearJob) this._advanceNearJob();
   }
 
-  /* Bilinear read of the grid the mesh was built from. Fast enough to call a
-     few hundred times a frame, and exact against what you can see. */
+  /* Reads the grid the mesh was built from. Fast enough to call a few hundred
+     times a frame, and exact against what you can see. */
   heightAt(x, z) {
     /* The detail tile is sampled at 10 m and the backdrop sheet at 40 m, so
-       inside the tile we read that instead: the coarse grid is off by up to
-       two metres, which is the difference between flying over the seabed and
-       clipping through the seabed you can see. */
+       inside the tile we read that instead: it is the floor you can see. */
     const nh = this.nearHeights;
     if (nh) {
       const n = this.nearN;
@@ -1344,8 +1240,10 @@ export class SeaWorld {
         const b = nh[j * n + i1];
         const c = nh[j1 * n + i];
         const d = nh[j1 * n + i1];
-        const top = a + (b - a) * tx;
-        return top + ((c + (d - c) * tx) - top) * tz;
+        // Each quad is drawn as two triangles, so it is read as two triangles.
+        return tx + tz <= 1
+          ? a + (b - a) * tx + (c - a) * tz
+          : d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
       }
     }
 
@@ -1379,7 +1277,6 @@ export class SeaWorld {
   }
 
   /* -------------------------------------------------------------- surface */
-
 
 
   /* --------------------------------------------------------------- lights */
@@ -1422,8 +1319,9 @@ export class SeaWorld {
         if (dx * dx + dz * dz < keepClear * keepClear) continue;
       }
       this.normalAt(x, z, normal);
-      if (normal.y < minNormalY) continue;
-      onPoint(x, y, z, depth, normal, placed);
+      if (normal.y < minNormalY || this.seabed.kept(x, z)) continue;
+      // The backdrop grid is good enough to choose by and not to stand on.
+      onPoint(x, this.sampleHeight(x, z), z, depth, normal, placed);
       placed += 1;
     }
     return placed;
@@ -1440,115 +1338,11 @@ export class SeaWorld {
   _buildFlora() {
     this.layers = [];
 
-    this._buildWormField();
-    this._buildPolypField();
     this._buildRockField();
     this._buildGiantField();
     this._buildWreckField();
   }
 
-
-
-
-  _buildWormField() {
-    const rng = makeRng(this.seed, "worms");
-    const root = new THREE.Group();
-    root.name = "worms";
-    const bodyMat = this._mat(new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.88,
-      metalness: 0,
-      fog: true,
-    }));
-    this.wormGlowMaterial = this._mat(new THREE.MeshBasicMaterial({
-      color: 0x9fe2d4,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      fog: true,
-    }));
-
-    const shapes = [];
-    for (let i = 0; i < 3; i += 1) {
-      const built = buildWorms(rng, 0x120f14, 0x5a4a52);
-      shapes.push({ body: this._geo(built.body), crown: this._geo(built.crown) });
-    }
-
-    const per = 130;
-    for (const shape of shapes) {
-      const body = new THREE.InstancedMesh(shape.body, bodyMat, per);
-      const crown = new THREE.InstancedMesh(shape.crown, this.wormGlowMaterial, per);
-      body.frustumCulled = false;
-      crown.frustumCulled = false;
-      crown.renderOrder = 1;
-      let i = 0;
-      this._scatter(rng, per, 260, SEA.maxDepth, 0.72, 40, (x, y, z, depth) => {
-        const s = randRange(rng, 0.8, 2.4);
-        _e1.set(randRange(rng, -0.18, 0.18), rng.random() * TAU, randRange(rng, -0.18, 0.18));
-        _q1.setFromEuler(_e1);
-        _v1.set(x, y - 0.1, z);
-        _v2.set(s, s * randRange(rng, 0.85, 1.5), s);
-        _m1.compose(_v1, _q1, _v2);
-        body.setMatrixAt(i, _m1);
-        crown.setMatrixAt(i, _m1);
-        // The deeper they sit, the colder and stranger the light they keep.
-        _c1.setHSL(lerp(0.44, 0.72, smoothstep(300, 1300, depth)) + randRange(rng, -0.05, 0.05),
-          0.65, 0.6);
-        crown.setColorAt(i, _c1);
-        _c2.setHex(0xffffff).multiplyScalar(randRange(rng, 0.7, 1.15));
-        body.setColorAt(i, _c2);
-        i += 1;
-      });
-      body.count = i;
-      crown.count = i;
-      body.instanceMatrix.needsUpdate = true;
-      crown.instanceMatrix.needsUpdate = true;
-      if (body.instanceColor) body.instanceColor.needsUpdate = true;
-      if (crown.instanceColor) crown.instanceColor.needsUpdate = true;
-      root.add(body);
-      root.add(crown);
-    }
-    this._addLayer(root, 200, SEA.maxDepth + 200);
-  }
-
-  _buildPolypField() {
-    const rng = makeRng(this.seed, "polyps");
-    const root = new THREE.Group();
-    root.name = "polyps";
-    const geo = this._geo(new THREE.OctahedronGeometry(0.3, 0));
-    this.polypMaterial = this._mat(new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.7,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      fog: true,
-    }));
-    const count = 760;
-    const mesh = new THREE.InstancedMesh(geo, this.polypMaterial, count);
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 1;
-    let i = 0;
-    this._scatter(rng, count, 300, SEA.maxDepth, 0.6, 30, (x, y, z, depth) => {
-      const s = randRange(rng, 0.5, 2.0);
-      _e1.set(rng.random() * TAU, rng.random() * TAU, rng.random() * TAU);
-      _q1.setFromEuler(_e1);
-      _v1.set(x, y + randRange(rng, 0.15, 1.4), z);
-      _v2.set(s, s, s);
-      _m1.compose(_v1, _q1, _v2);
-      mesh.setMatrixAt(i, _m1);
-      _c1.setHSL(lerp(0.5, 0.83, smoothstep(300, 1400, depth)) + randRange(rng, -0.07, 0.07),
-        0.8, 0.62);
-      mesh.setColorAt(i, _c1);
-      i += 1;
-    });
-    mesh.count = i;
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    root.add(mesh);
-    this._addLayer(root, 240, SEA.maxDepth + 200);
-  }
 
   _buildRockField() {
     const rng = makeRng(this.seed, "rocks");
@@ -1624,6 +1418,7 @@ export class SeaWorld {
     }));
     this.swayTime = { value: 0 };
     patchMoss(rockMat);
+    this.rockMaterial = rockMat;   // the garden's light falls on boulders too
     patchSway(weedMat, this.swayTime, 1);
     const kelpMat = this._mat(new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.55, metalness: 0, side: THREE.DoubleSide, fog: true,
@@ -1752,6 +1547,11 @@ export class SeaWorld {
         if (dx * dx + dz * dz > (reach + 0.5) * (reach + 0.5)) continue;
 
         for (const kind of this.sceneryKinds) {
+          /* Boulders and thirty-metre kelp stay right off the landing pads.
+             Coral does not have to: keeping it off the whole apron left the
+             first water anybody sees in this game as bare sand. */
+          const low = kind.key === "reef" || kind.key === "fans";
+          const clear = low ? (pad) => pad[3] * 0.72 : (pad) => pad[4];
           const cr = makeRng(this.seed, kind.key, gx, gz);
           const [lo, hi] = kind.range;
           const want = lo + cr.randrange(Math.max(1, hi - lo + 1));
@@ -1781,7 +1581,8 @@ export class SeaWorld {
               z = (gz + cr.random()) * cell;
             }
             const r = Math.sqrt(x * x + z * z);
-            if (r > SEA.worldRadius) continue;
+            if (r > SEA.worldRadius || this.seabed.kept(x, z)) continue;
+            if (kind.key === "boulders" && this.seabed.clearOf(x, z, 46).x !== x) continue;
 
             const y = this.heightAt(x, z);
             const depth = -y;
@@ -1794,7 +1595,7 @@ export class SeaWorld {
             for (let k = 0; k < pads.length; k += 1) {
               const px = x - pads[k][0];
               const pz = z - pads[k][1];
-              if (px * px + pz * pz < pads[k][4] * pads[k][4]) { onPad = true; break; }
+              if (px * px + pz * pz < clear(pads[k]) * clear(pads[k])) { onPad = true; break; }
             }
             if (onPad) continue;
 
@@ -1935,6 +1736,12 @@ export class SeaWorld {
       sizeAttenuation: true,
       fog: true,
     }));
+    patchSnow(this.snowMaterial, this.snowLight = {
+      uSnowDay: { value: 1 },
+      uSnowLamp: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uSnowAim: { value: new THREE.Vector3(0, 0, 1) },
+      uAbsorb: this.game.water ? this.game.water.uniforms.uAbsorb : { value: new THREE.Vector3(0.05, 0.02, 0.012) },
+    });
     this.snow = new THREE.Points(geo, this.snowMaterial);
     this.snow.frustumCulled = false;
     this.snow.renderOrder = 3;
@@ -2475,13 +2282,17 @@ export class SeaWorld {
     const want = Math.round(SNOW_COUNT * (0.2 + 0.8 * clamp01(snow)));
     this.snow.geometry.setDrawRange(0, want);
     /* Snow is only seen because something lights it. In daylight that is the
-       sun; below the twilight it is only your lamps, so with the floods cut the
-       deep should go dark, not stay a starfield. (The plankton is what the dark
-       is for.) */
+       sun; below the twilight it is only your lamps, and only where they are
+       pointing. Lit everywhere, it was a starfield you could not see past. */
     const sub = this.game.sub;
-    const deep = smoothstep(200, 420, sub ? sub.depth : 0);
-    const lampLit = sub && !sub.lightsOn ? 1 - deep * 0.85 : 1;
-    this.snowMaterial.opacity = lerp(0.28, 0.62, clamp01(snow)) * lampLit;
+    const lit = this.snowLight;
+    lit.uSnowDay.value = 1 - smoothstep(130, 380, sub ? sub.depth : 0);
+    if (sub) {
+      const range = sub.lightsOn && this.game.stats ? this.game.stats.lightRange : 0;
+      lit.uSnowLamp.value.set(sub.position.x, sub.position.y, sub.position.z, range);
+      sub.forward(lit.uSnowAim.value);
+    }
+    this.snowMaterial.opacity = lerp(0.28, 0.62, clamp01(snow));
     this.snowMaterial.size = lerp(0.26, 0.4, clamp01(snow));
 
     /* One shared drift so the whole field moves like one body of water. */
@@ -2511,8 +2322,6 @@ export class SeaWorld {
     this.snow.geometry.attributes.position.needsUpdate = true;
     this.snow.geometry.boundingSphere.center.set(cam.x, cam.y, cam.z);
   }
-
-
 
 
   _updateStation(t, cam) {
@@ -2548,9 +2357,6 @@ export class SeaWorld {
           : 0.55 + 0.35 * Math.sin(t * 1.2 + n.phase);
       }
     }
-
-    this.polypMaterial.opacity = lerp(0.5, 0.82, 0.5 + 0.5 * Math.sin(t * 0.7));
-    this.wormGlowMaterial.opacity = lerp(0.6, 0.95, 0.5 + 0.5 * Math.sin(t * 0.43 + 2.2));
   }
 
   /* A flora band a kilometre above you is a kilometre of fog away. Do not pay

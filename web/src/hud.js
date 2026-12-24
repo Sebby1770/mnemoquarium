@@ -9,12 +9,12 @@
 
 import * as THREE from "three";
 import {
+  SEA,
   ZONES,
   RARITY,
   SUB,
   WEAPONS,
   UPGRADES,
-  HOTKEYS,
   zoneIndex,
 } from "./config.js";
 import {
@@ -34,7 +34,12 @@ import {
 } from "./progression.js";
 import { bearingOf, compassPoint, formatRange } from "./nav.js";
 import { AMBIENT_KINDS } from "./ambient.js";
+import { Ladder } from "./ladder.js";
+import { actionFor, keyFor } from "./prefs.js";
+import { Scope } from "./scope.js";
+import { keepSea, mountSettings } from "./settings.js";
 import { STAMPS, STAMP_LABELS, codexProgress, deepMark, recommendedRefit, stampsFor } from "./goals.js";
+import { blank, joinParts } from "./words.js";
 
 /* Scratch, hoisted so the per-frame loops never allocate. */
 const _fwd = new THREE.Vector3();
@@ -141,6 +146,7 @@ export class HUD {
     this.offs = [];
     this.timers = [];
     this.made = [];        // nodes this module created, for dispose()
+    this.accent = new THREE.Color(0x7ee0d0);
 
     this.cacheElements();
     this.buildCompass();
@@ -176,7 +182,7 @@ export class HUD {
     this.viewH = window.innerHeight || 720;
     this.compassWidth = 0;
 
-    this.onResize = () => this.measure();
+    this.onResize = () => this.recut();
     this.onKeyDown = (ev) => this.handleKey(ev, true);
     this.onKeyUp = (ev) => this.handleKey(ev, false);
     this.onBlur = () => this.setCargoOpen(false);
@@ -237,12 +243,20 @@ export class HUD {
     this.readoutSpeed = pick("readout-speed");
     this.readoutRating = pick("readout-rating");
     this.readoutFloor = pick("readout-floor");
+    this.readoutNoise = pick("readout-noise");
 
     this.weaponRack = pick("weapon-rack");
-    this.sonarNote = pick("sonar-note");
+    this.topbar = pick("topbar");
+    this.gaugeBlock = pick("gauges");
+    this.instruments = pick("instruments");
+    this.scopeDial = pick("scope-dial");
+    this.scope = new Scope(this.game, pick("scope"));
+    this.ladder = new Ladder(pick("ladder"));
     this.logList = pick("log");
     this.toastNode = pick("toast");
     this.objective = pick("objective");
+    this.phraseLine = pick("phrase-line");
+    this.phraseTimer = 0;
 
     /* Red chevrons round the crosshair: which way the bite is coming from,
        half a second before it lands, and which way the last one came from.
@@ -265,6 +279,7 @@ export class HUD {
       cargo: pick("panel-cargo"),
       pause: pick("panel-pause"),
       dead: pick("panel-dead"),
+      ending: pick("panel-ending"),
       loading: pick("loading"),
     };
 
@@ -277,6 +292,7 @@ export class HUD {
     this.shopList = pick("shop-list");
     this.stationStats = pick("station-stats");
     this.stationSpecies = pick("station-species");
+    this.stationPhrase = pick("station-phrase");
     this.undockBtn = pick("btn-undock");
     this.cargoList = pick("cargo-list");
     this.pauseStats = pick("pause-stats");
@@ -293,6 +309,12 @@ export class HUD {
     this.deadHeadline = pick("dead-headline");
     this.deadDetail = pick("dead-detail");
     this.reviveBtn = pick("btn-revive");
+    this.endingPhrase = pick("ending-phrase");
+    this.endingLines = pick("ending-lines");
+    this.endingStats = pick("ending-stats");
+    this.stayBtn = pick("btn-stay");
+    this.homeBtn = pick("btn-home");
+    this.otherBtn = pick("btn-other");
     this.loadingText = pick("loading-text");
     this.loadingBar = pick("loading-bar");
 
@@ -301,6 +323,7 @@ export class HUD {
       armoury: pick("station-armoury"),
       market: pick("station-market"),
       drydock: pick("station-drydock"),
+      board: pick("station-board"),
       log: pick("station-log"),
     };
   }
@@ -383,6 +406,55 @@ export class HUD {
     this.viewW = window.innerWidth || 1280;
     this.viewH = window.innerHeight || 720;
     this.compassWidth = this.compass.clientWidth || 280;
+    this.scope.resize();
+    // The part of the screen that is window, for marks that ride its edge.
+    const top = this.topbar.getBoundingClientRect();
+    const rack = this.weaponRack.getBoundingClientRect();
+    const dial = this.scopeDial.clientWidth > 0;
+    this.pane = {
+      dial,
+      x0: 34,
+      x1: this.viewW - 34,
+      y0: Math.max(26, top.bottom + 26),
+      y1: this.viewH - (dial && rack.height ? this.viewH - rack.top + 40 : 26),
+    };
+  }
+
+  /* The panels have moved: measure them again and cut the window to match. */
+  recut() {
+    this.measure();
+    if (this.sub && this.sub.layoutCockpit) this.sub.layoutCockpit();
+  }
+
+  /* Where the instruments are, in pixels, for the canopy to be built round.
+     A small screen or a pair of thumbs has no scope — styles.css decides — and
+     gets a plain window instead. */
+  blocks() {
+    const h = window.innerHeight;
+    if (!this.scopeDial.clientWidth) return null;
+    const box = (node) => {
+      const r = node.getBoundingClientRect();
+      return r.width > 8 && r.height > 8
+        ? { x0: Math.round(r.left), x1: Math.round(r.right), y0: Math.round(r.top), y1: Math.round(r.bottom) }
+        : null;
+    };
+    const top = box(this.topbar);
+    const left = box(this.gaugeBlock);
+    const right = box(this.instruments);
+    const rack = box(this.weaponRack);
+    const dial = box(this.scopeDial);
+    const rows = [this.gauges.hull.root, this.gauges.battery.root].map(box);
+    const lip = 16;            // metal showing between the glass and a panel
+    const deck = [rack, dial && !rack ? { y0: h - 60 } : null].filter(Boolean).map((b) => b.y0 - lip);
+    return {
+      hood: top && { x0: top.x0 - 24, x1: top.x1 + 24, y: top.y1 + 14 },
+      left: left && { x: left.x1 + 30, y: left.y0 - lip },
+      right: right && { x: right.x0 - lip, y: right.y0 - lip },
+      deck: deck.length ? deck[0] : null,
+      scope: dial && { x: (dial.x0 + dial.x1) / 2, y: (dial.y0 + dial.y1) / 2, r: (dial.x1 - dial.x0) / 2 + 14 },
+      lamps: rows.every(Boolean) ? rows.map((r) => ({ x: r.x1 + 15, y: (r.y0 + r.y1) / 2 })) : null,
+      keep: [top, left, right, rack, dial].filter(Boolean),
+    };
   }
 
   // -------------------------------------------------------------- wiring --
@@ -424,6 +496,10 @@ export class HUD {
     on("economy:sold", () => {
       this.refreshCargo();
       this.refreshStation();
+    });
+    on("contract:changed", () => {
+      this.refreshCargo();
+      if (this.mode === "station") this.refreshBoard();
     });
     on("economy:credits", (p) => this.onCredits(p));
     on("economy:upgrade", () => {
@@ -470,6 +546,12 @@ export class HUD {
     click(this.resumeBtn, () => this.game.setMode("dive"));
     click(this.abandonBtn, () => this.abandonDive());
     click(this.reviveBtn, () => this.revive());
+    click(this.stayBtn, () => this.game.story.leave(false));
+    click(this.homeBtn, () => this.game.story.leave(true));
+    click(this.otherBtn, () => {
+      this.game.persist(true);
+      window.location.assign("./play.html?new");
+    });
 
     // Graphics: built here rather than in index.html, which the contract fixes.
     const qualityRow = elem("label", "row-toggle");
@@ -490,6 +572,15 @@ export class HUD {
     if (sensRow && sensRow.parentNode) sensRow.after(qualityRow);
     else this.panels.pause.querySelector(".panel-inner")?.appendChild(qualityRow);
     this.made.push(qualityRow);
+    this.timers.push(mountSettings(qualityRow.parentNode, qualityRow));
+    const keep = elem("button", "linkish keep-sea", "keep a copy of this sea in a file");
+    keep.type = "button";
+    click(keep, () => {
+      this.game.persist(true);
+      if (keepSea(this.game.profile)) this.toast("a copy of this sea is in your downloads");
+    });
+    qualityRow.parentNode.appendChild(keep);
+    this.made.push(keep);
 
     // Ticking the box is a choice, and a choice outlives the default.
     const soundChosen = () => {
@@ -518,7 +609,7 @@ export class HUD {
   handleKey(ev, down) {
     if (ev.repeat) return;
     // The hold drawer is the HUD's own; nothing else in the game owns it.
-    if (HOTKEYS.cargo.includes(ev.code)) {
+    if (actionFor(ev.code) === "cargo") {
       if (this.mode !== "dive" && down) return;
       ev.preventDefault();
       this.setCargoOpen(down && this.mode === "dive");
@@ -542,6 +633,13 @@ export class HUD {
     document.body.dataset.zone = zone.id;
     this.readoutZone.textContent = zone.name;
     this.readoutZoneBlurb.textContent = zone.blurb || "";
+    // The band's colour, for the two things that are drawn and not styled.
+    const css = getComputedStyle(document.body).getPropertyValue("--accent").trim();
+    if (/^#[0-9a-f]{6}$/i.test(css)) {
+      this.accent.set(css);
+      const n = parseInt(css.slice(1), 16);
+      this.scope.setAccent(`${n >> 16}, ${(n >> 8) & 255}, ${n & 255}`);
+    }
   }
 
   markThreat(creature, seconds, kind) {
@@ -607,6 +705,8 @@ export class HUD {
     const reach = Number(range) || (this.game.stats && this.game.stats.sonarRange) || SUB.sonarRangeBase;
     this.sonarSpan = Math.max(0.5, (this.game.stats && this.game.stats.sonarCooldown) || SUB.sonarCooldownBase);
     this.sonarReady = this.sonarSpan;
+    this.setAttr(this.scopeDial, "sonarState", "charging", "state");
+    this.scope.ping(reach);
     this.paintContacts(reach);
   }
 
@@ -642,7 +742,8 @@ export class HUD {
 
     if (this.sonarReady > 0) {
       this.sonarReady = Math.max(0, this.sonarReady - step);
-      this.updateSonarNote();
+      this.scope.charge = this.sonarSpan > 0 ? 1 - this.sonarReady / this.sonarSpan : 1;
+      if (this.sonarReady <= 0) this.setAttr(this.scopeDial, "sonarState", "ready", "state");
     }
 
     const diving = this.mode === "dive" || this.mode === "paused";
@@ -657,6 +758,7 @@ export class HUD {
     this.updateWeapons();
     this.updateCrosshair(step);
     this.updateContacts(step);
+    this.scope.update(step);
 
     this.slowTimer -= step;
     if (this.slowTimer <= 0) {
@@ -692,8 +794,29 @@ export class HUD {
     const zone = this.world.zoneAtPosition(pos);
     this.applyZone(zone);
 
+    // How much further off than usual the hunters can hear you. See
+    // creatures.js: a shot carries, a boost carries, and so does plain speed.
+    const loud = (Number(this.creatures.noise) || 0) * 22 + (Number(sub.speed) || 0) * 1.4;
+    const noise = loud < 5 ? "still" : loud < 16 ? "low" : loud < 34 ? "heard" : "loud";
+    this.setText(this.readoutNoise, "noise", noise);
+    this.setAttr(this.readoutNoise, "noiseState", loud < 16 ? "ok" : loud < 34 ? "low" : "critical");
+
     this.updateWarnings(floorDepth);
     this.updateObjective();
+    this.ladder.update({
+      depth: sub.depth,
+      rating,
+      floor: floorDepth,
+      deepest: (this.game.profile && this.game.profile.stats && this.game.profile.stats.deepest) || 0,
+      echoes: this.game.story ? this.game.story.marks() : null,
+    });
+
+    // The first touch puts the panels away, and the window has to follow.
+    const hands = document.body.dataset.input || "";
+    if (hands !== this.last.hands) {
+      this.last.hands = hands;
+      this.recut();
+    }
   }
 
   updateGauges() {
@@ -704,18 +827,18 @@ export class HUD {
     const hullMax = Math.max(1, sub.hullMax || SUB.hullBase);
     const hullT = clamp01(sub.hull / hullMax);
     this.writeGauge("hull", hullT, String(Math.max(0, Math.round(sub.hull))),
-      hullT < 0.25 ? "crit" : hullT < 0.5 ? "warn" : "ok");
+      hullT < 0.25 ? "critical" : hullT < 0.5 ? "low" : "ok");
 
     const cellMax = Math.max(1, sub.batteryMax || SUB.batteryBase);
     const cellT = clamp01(sub.battery / cellMax);
     this.writeGauge("battery", cellT, String(Math.max(0, Math.round(sub.battery))),
-      cellT < 0.12 ? "crit" : cellT < 0.3 ? "warn" : "ok");
+      cellT < 0.12 ? "critical" : cellT < 0.3 ? "low" : "ok");
 
     const slots = Math.max(1, Math.round(Number(stats.cargoSlots) || SUB.cargoSlotsBase));
     const held = profile.cargo ? profile.cargo.length : 0;
     const holdT = clamp01(held / slots);
     this.writeGauge("cargo", holdT, `${held}/${slots}`,
-      held >= slots ? "full" : holdT > 0.75 ? "warn" : "ok");
+      held >= slots ? "full" : holdT > 0.75 ? "low" : "ok");
   }
 
   writeGauge(key, t, value, level) {
@@ -727,7 +850,7 @@ export class HUD {
       g.fill.style.transform = `scaleX(${q.toFixed(3)})`;
     }
     this.setText(g.value, `${key}V`, value);
-    this.setAttr(g.root, `${key}L`, level, "level");
+    this.setAttr(g.root, `${key}L`, level);
   }
 
   updateInstruments() {
@@ -824,7 +947,8 @@ export class HUD {
       const node = elem("div", "weapon");
       node.dataset.id = w.id;
       node.dataset.active = "0";
-      const key = elem("span", "wpn-key", String(i + 1));
+      const key = elem("span", "wpn-key", keyFor(`weapon${i + 1}`));
+      key.dataset.bound = `weapon${i + 1}`;
       const name = elem("span", "wpn-name", w.name || w.id);
       const ammo = elem("span", "wpn-ammo", "∞");
       const sweep = elem("span", "wpn-cool");
@@ -833,6 +957,8 @@ export class HUD {
       return { node, ammo, ammoText: "", active: null, cool: -1, empty: null };
     });
     this.weaponRack.replaceChildren(frag);
+    // Now there is a rack to build the console round.
+    this.recut();
   }
 
   updateCrosshair(dt) {
@@ -904,6 +1030,9 @@ export class HUD {
             hp: null,
           };
         }
+        // Nothing you could take or fight: say what the crowd behind it is.
+        const school = !aim && this.game.swarm ? this.game.swarm.raycast(_eye, _dir, 60) : null;
+        if (school) aim = { kind: "school", name: school.name, meta: school.line, hp: null };
       }
     }
 
@@ -990,7 +1119,7 @@ export class HUD {
     const camera = this.camera;
     const vw = this.viewW;
     const vh = this.viewH;
-    const margin = 26;
+    const pane = this.pane;
     let used = 0;
 
     for (let i = list.length - 1; i >= 0; i -= 1) {
@@ -1013,14 +1142,19 @@ export class HUD {
       let y = _proj.y;
       const behind = _proj.z > 1;
       if (behind) { x = -x; y = -y; }
-      let off = behind || Math.abs(x) > 1 || Math.abs(y) > 1;
+      const off = behind || Math.abs(x) > 1 || Math.abs(y) > 1;
       if (off) {
         const m = Math.max(Math.abs(x), Math.abs(y)) || 1;
         x /= m;
         y /= m;
       }
-      const px = clamp((x * 0.5 + 0.5) * vw, margin, vw - margin);
-      const py = clamp((-y * 0.5 + 0.5) * vh, margin, vh - margin);
+      const sx = (x * 0.5 + 0.5) * vw;
+      const sy = (-y * 0.5 + 0.5) * vh;
+      const px = clamp(sx, pane.x0, pane.x1);
+      const py = clamp(sy, pane.y0, pane.y1);
+      // The scope has everything that is out of the window. Only what hunts you
+      // is worth a second mark on the edge of the glass.
+      if (pane.dial && c.kind === "fish" && (off || px !== sx || py !== sy)) continue;
 
       const slot = this.contactPool[used];
       used += 1;
@@ -1076,7 +1210,8 @@ export class HUD {
     const rating = Number(stats.pressureRating) || SUB.pressureBase;
     if (sub.depth > rating) {
       this.setWarning("pressure", `${Math.round(sub.depth - rating)} m past your rating`);
-    } else if (sub.depth > rating * 0.9) {
+    } else if (sub.depth > rating * 0.9 && rating < SEA.maxDepth) {
+      // The last casing is rated for the floor. There is nothing to approach.
       this.setWarning("pressure", "approaching rated depth");
     } else {
       this.setWarning("pressure", null);
@@ -1149,19 +1284,6 @@ export class HUD {
     if (this.mode === "station") this.setText(this.stationCredits, "stationCredits", text);
   }
 
-  updateSonarNote() {
-    if (this.sonarSpan <= 0) return;
-    const left = this.sonarReady;
-    const text = left > 0 ? `sonar · ${left.toFixed(1)}` : "sonar · ready";
-    this.setText(this.sonarNote, "sonar", text);
-    const t = Math.round(clamp01(1 - left / this.sonarSpan) * 40) / 40;
-    if (this.last.sonarT !== t) {
-      this.last.sonarT = t;
-      this.sonarNote.style.setProperty("--charge", t.toFixed(2));
-    }
-    this.setAttr(this.sonarNote, "sonarState", left > 0 ? "charging" : "ready", "state");
-  }
-
   /* Place the goal's diamond on the compass tape the same way the needle is
      placed, or hide it when the goal is not a place (catch a fish, save up). */
   updateGoalMark(heading, width) {
@@ -1195,9 +1317,11 @@ export class HUD {
     let text = "";
     const goal = this.game.logbook ? this.game.logbook.objective() : null;
     this.goal = goal;
-    if (held >= slots) text = "the hold is full — take it back to the Hull";
-    else if (hullT < 0.28) text = "the hull is failing — get to the clamps";
+    if (hullT < 0.28) text = "the hull is failing — get to the clamps";
     else if (sub.depth > rating) text = "past your rating — climb, or buy casing";
+    // A word beside you will not wait for you to go home and sell.
+    else if (goal && goal.urgent) text = goal.text;
+    else if (held >= slots) text = "the hold is full — take it back to the Hull";
     else if (goal && goal.text) text = goal.text;
     else {
       sub.forward(_fwd);
@@ -1279,6 +1403,10 @@ export class HUD {
   }
 
   updateToast(dt) {
+    if (this.phraseTimer > 0) {
+      this.phraseTimer -= dt;
+      if (this.phraseTimer <= 0) this.phraseLine.hidden = true;
+    }
     if (this.toastTimer <= 0) return;
     this.toastTimer -= dt;
     if (this.toastTimer <= 0) {
@@ -1298,6 +1426,8 @@ export class HUD {
     this.panels.station.hidden = mode !== "station";
     this.panels.pause.hidden = mode !== "paused";
     this.panels.dead.hidden = mode !== "dead";
+    // Shown by showEnding, once there is something to say.
+    if (mode !== "ending") this.panels.ending.hidden = true;
     this.panels.loading.hidden = mode !== "boot";
 
     if (mode !== "dive") this.setCargoOpen(false);
@@ -1312,7 +1442,7 @@ export class HUD {
     }
     if (mode === "dead") this.writeDeath();
     if (mode === "dive") {
-      this.measure();
+      this.recut();
       for (const line of this.logLines) {
         if (line.unseen) {
           line.unseen = false;
@@ -1332,7 +1462,7 @@ export class HUD {
   }
 
   openService(name) {
-    if (!this.game.sub.docked || !["market", "shipyard", "armoury", "log"].includes(name)) return;
+    if (!this.game.sub.docked || !["market", "shipyard", "armoury", "board", "log"].includes(name)) return;
     this.game.stationService = name;
     this.game.setMode("station");
     this.selectTab(name);
@@ -1357,6 +1487,7 @@ export class HUD {
       market: ["Exchange", "Sell your catch. Refit across the pool at the Shipyard; buy torpedoes at the Armoury."],
       shipyard: ["Shipyard", "Engineering & refit · select a system, inspect the next mark, then install."],
       armoury: ["Armoury", "Ordnance & resupply · ammunition for your fitted launch tubes."],
+      board: ["Notices", "Paid work, three slips at a time. Take what you like; the Hull pays when you are back on the clamps."],
       log: ["Research archive", "Your boat, your discoveries, and the life of this sea."],
     }[tab];
     document.getElementById("service-title").textContent = info[0];
@@ -1372,7 +1503,52 @@ export class HUD {
     }
   }
 
+  /* The board by the exchange: three slips of paper, pinned. */
+  refreshBoard() {
+    const board = this.game.board;
+    if (!board) return;
+    const frag = document.createDocumentFragment();
+    board.slips.forEach((slip, i) => {
+      const card = elem("article", "slip");
+      if (!slip) {
+        card.dataset.state = "bare";
+        card.appendChild(elem("p", "slip-note", "a bare pin. something will be on it when you have been out."));
+        frag.appendChild(card);
+        return;
+      }
+      const say = board.describe(slip);
+      card.dataset.state = slip.taken ? "taken" : "up";
+      const button = elem("button", slip.taken ? null : "primary", slip.taken ? "Hand it back" : "Take it");
+      button.type = "button";
+      button.setAttribute("aria-label", `${button.textContent}: ${say.title}`);
+      button.addEventListener("click", () => (slip.taken ? board.handBack(i) : board.take(i)));
+      const foot = elem("div", "slip-foot");
+      foot.append(button, elem("span", "slip-standing", slip.taken ? say.standing : ""));
+      card.append(elem("strong", "slip-fee", `${formatCredits(slip.fee)} cr`), elem("h3", null, say.title),
+        elem("p", "slip-ask", say.ask), elem("p", "slip-note", say.note), foot);
+      frag.appendChild(card);
+    });
+    this.tabBodies.board.firstElementChild.replaceChildren(frag);
+  }
+
+  /* Jobs in hand, at the top of the hold: where you look when you wonder what
+     you came down here for. */
+  jobRows(frag) {
+    const board = this.game.board;
+    for (const slip of board ? board.taken() : []) {
+      const say = board.describe(slip);
+      const row = elem("div", "row job-row");
+      const main = elem("div", "row-main");
+      main.append(elem("strong", null, say.title), elem("span", "row-sub", say.ask));
+      const tail = elem("div", "row-tail");
+      tail.append(elem("span", "row-rarity", say.standing), elem("span", "money", formatCredits(slip.fee)));
+      row.append(elem("span", "row-glyph", say.done ? "✓" : "›"), main, tail);
+      frag.appendChild(row);
+    }
+  }
+
   refreshStation() {
+    this.refreshBoard();
     this.refreshArmoury();
     this.refreshMarket();
     this.refreshDrydock();
@@ -1507,6 +1683,7 @@ export class HUD {
   refreshManifest() {
     const profile = this.game.profile;
     if (!profile) return;
+    this.refreshPhrase();
     const record = profile.stats || {};
     const frag = document.createDocumentFragment();
 
@@ -1619,7 +1796,9 @@ export class HUD {
         `${cargo.length} aboard · ${formatCredits(total)} credits if you live to sell it`);
       frag.insertBefore(head, frag.firstChild);
     }
-    this.cargoList.replaceChildren(frag);
+    const jobs = document.createDocumentFragment();
+    this.jobRows(jobs);
+    this.cargoList.replaceChildren(jobs, frag);
     if (this.mode === "station") this.refreshMarket();
   }
 
@@ -1666,6 +1845,73 @@ export class HUD {
       { label: "on the books", value: `${formatCredits(profile.credits || 0)} cr` },
     ]));
     this.pauseStats.replaceChildren(frag);
+  }
+
+  /* ------------------------------------------------------------ the phrase */
+
+  /* The phrase with its holes in it, as nodes: what is back, what is not, and
+     the one that has only just come home. */
+  phraseNodes(parts, fresh) {
+    const out = [];
+    parts.forEach((p, i) => {
+      if (i && !p.tight) out.push(document.createTextNode(" "));
+      const node = elem("span", p.known ? "w" : "w lost", p.known ? p.text : blank(p.text));
+      if (p.index >= 0 && p.index === fresh) node.classList.add("fresh");
+      const word = this.game.story.words.find((w) => w.index === p.index);
+      if (p.known && word) node.style.setProperty("--hue", String(Math.round(word.hue)));
+      out.push(node);
+    });
+    return out;
+  }
+
+  /* Across the glass for a few seconds, when a word comes aboard. */
+  showPhrase(parts, fresh) {
+    this.phraseLine.replaceChildren(...this.phraseNodes(parts, fresh));
+    this.phraseLine.setAttribute("aria-label", `the phrase so far: ${joinParts(parts, (p) => (p.known ? p.text : "…"))}`);
+    this.phraseLine.hidden = false;
+    this.phraseLine.classList.remove("on");
+    void this.phraseLine.offsetWidth;
+    this.phraseLine.classList.add("on");
+    this.phraseTimer = 9;
+  }
+
+  /* The last page. */
+  showEnding(parts, first) {
+    const p = this.game.profile;
+    const s = p.stats || {};
+    const species = this.ecology.species.length;
+    this.endingPhrase.replaceChildren(...this.phraseNodes(parts, -1));
+    this.endingLines.textContent = first
+      ? "that is what you said. you said it once, to nobody, and it went down before you had finished. everything in this sea is what grew round it while you were away. the door stays open. so does the sea."
+      : "it still says the same thing. you have stopped being surprised that the voice is yours.";
+    const minutes = Math.max(1, Math.round((s.time || 0) / 60));
+    this.endingStats.replaceChildren(this.statGroup("what it took", [
+      { label: "words", value: `${this.game.story.found.length} of ${this.game.story.total}` },
+      { label: "time under", value: minutes < 90 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min` },
+      { label: "dives", value: String(s.dives || 0) },
+      { label: "species met", value: `${(s.discovered || []).length} of ${species}` },
+      { label: "deepest", value: formatDepth(s.deepest || 0) },
+      { label: "hulls lost", value: String(s.deaths || 0) },
+    ]));
+    this.panels.ending.hidden = false;
+    this.stayBtn.focus({ preventScroll: true });
+  }
+
+  /* The Hull's own copy of it, at the top of the log. */
+  refreshPhrase() {
+    const story = this.game.story;
+    if (!story) return;
+    const line = elem("p", "phrase-so-far");
+    line.append(...this.phraseNodes(story.parts(), -1));
+    const n = story.found.length;
+    const note = story.state.door ? "all of it, out loud. the door is still open."
+      : story.complete ? `that is all of it. somewhere at the bottom, ${formatDepth(story.site.depth)} down, a door is open.`
+        : n ? "the rest is still down there, each word in the band its fish came from. ping, and listen for a voice."
+          : "you said something once, and it sank. each word is lying in the band its fish came from. ping, and listen for a voice.";
+    this.stationPhrase.replaceChildren(
+      elem("h3", "codex-head", `the phrase · ${n} of ${story.total} ${story.total === 1 ? "word" : "words"}`),
+      line, elem("p", "hint", note),
+    );
   }
 
   writeDeath() {
@@ -1719,7 +1965,7 @@ export class HUD {
     profile.cargo = [];
     if (profile.stats) profile.stats.fishSold = (profile.stats.fishSold || 0) + fish;
     game.addCredits(credits, "market");
-    this.bus.emit("economy:sold", { credits, items });
+    this.bus.emit("economy:sold", { credits, items, goods: cargo });
     this.bus.emit("profile:changed", {});
     game.persist();
     this.refreshStation();
@@ -1841,6 +2087,7 @@ export class HUD {
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onBlur);
 
+    this.scope.dispose();
     for (const node of this.made) node.remove();
     this.made.length = 0;
 
@@ -1855,6 +2102,7 @@ export class HUD {
     this.shopList.replaceChildren();
     this.stationStats.replaceChildren();
     this.stationSpecies.replaceChildren();
+    this.stationPhrase.replaceChildren();
     this.cargoList.replaceChildren();
     this.pauseStats.replaceChildren();
 

@@ -22,6 +22,8 @@ import { Landmarks } from "./landmarks.js";
 import { SkyAndSea } from "./sky.js";
 import { PostFX } from "./post.js";
 import { HUD } from "./hud.js";
+import { Board } from "./board.js";
+import { actionFor, dressPage, learnLayout, onPrefs, prefs, still } from "./prefs.js";
 import { Chart } from "./chart.js";
 import { ResolutionGovernor, pixelRatioFor } from "./quality.js";
 import { InputDevices } from "./input.js";
@@ -32,7 +34,11 @@ import { Base } from "./base.js";
 import { PhotoMode } from "./photo.js";
 import { attachAnalytics } from "./analytics.js";
 import { Logbook } from "./logbook.js";
+import { Story } from "./story.js";
 import { Plankton } from "./plankton.js";
+import { Garden } from "./garden.js";
+import { Swarm } from "./swarm.js";
+import { glowUniforms, patchGlowFloor } from "./glowfloor.js";
 
 const SAVE_INTERVAL = 4;       // seconds between debounced writes
 
@@ -79,7 +85,7 @@ export class Game {
     this.renderer.toneMappingExposure = 1.04;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(78, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 1400);
+    this.camera = new THREE.PerspectiveCamera(prefs.fov, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 1400);
     this.clock = new THREE.Clock();
 
     /* ---- subsystems, in the order the contract fixes -------------------- */
@@ -101,16 +107,25 @@ export class Game {
     this.vfx = new VFX(this);
     // Needs the water's absorption uniform, so it comes after the water model.
     this.plankton = new Plankton(this);
+    // What grows on the floor, and the light it throws on the ground there.
+    this.garden = new Garden(this);
+    const glow = glowUniforms(this.garden);
+    patchGlowFloor(this.world.terrainMaterial, glow);
+    patchGlowFloor(this.world.rockMaterial, glow, 0.4);
     this.sub = new Submarine(this);
     this.fish = new FishManager(this);
     this.creatures = new CreatureManager(this);
     this.landmarks = new Landmarks(this);
     this.ambient = new AmbientLife(this);
+    this.swarm = new Swarm(this);
     this.combat = new Combat(this);
     this.audio = new Audio(this);
     this.hud = new HUD(this);
+    // The words out in the water, and the door. The logbook asks it where they are.
+    this.story = new Story(this);
     // After the HUD, which reads it for the objective line and the compass.
     this.logbook = new Logbook(this);
+    this.board = new Board(this);
     this.chart = new Chart(this);
     this.input = new InputDevices(this);
     // The inside of the Hull: its own scene, drawn while you are aboard.
@@ -133,6 +148,10 @@ export class Game {
     this.deadCause = null;
 
     this._bind();
+    // Every key named anywhere on the page, now that all of it is built.
+    dressPage();
+    learnLayout();
+    this.offs.push(onPrefs(() => this.applyPrefs()));
   }
 
   /* ===================================================================== */
@@ -156,7 +175,7 @@ export class Game {
     };
     this._onUnload = () => this.persist(true);
     this._onCabinKey = (e) => {
-      if (e.code !== "KeyV" || e.repeat || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || "")) return;
+      if (actionFor(e.code) !== "cabin" || e.repeat || /INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || "")) return;
       e.preventDefault();
       if (this.base.area === "cabin" && this.mode === "base") this.base.takeHelm();
       else this.enterCabin();
@@ -167,6 +186,15 @@ export class Game {
     window.addEventListener("orientationchange", this._onResize);
     document.addEventListener("visibilitychange", this._onVisibility);
     window.addEventListener("pagehide", this._onUnload);
+  }
+
+  /* Your own settings changed: the window, the instruments, what may move. */
+  applyPrefs() {
+    dressPage();
+    this.vfx.shakeScale = still() ? 0.25 : 1;
+    this.sub.baseFov = prefs.fov;
+    this.camera.fov = prefs.fov;
+    this.resize();
   }
 
   resize() {
@@ -180,6 +208,7 @@ export class Game {
     if (this.sub && this.sub.layoutCockpit) this.sub.layoutCockpit();
     if (this.post) this.post.setSize();
     if (this.base) this.base.resize();
+    if (this.story) this.story.resize();
     this.governor.reset();
   }
 
@@ -247,14 +276,18 @@ export class Game {
     for (let i = 0; i < steps; i += 1) this.simulate(step);
     // The world streams terrain and scenery around the eye; once a frame will do.
     this.world.update(dt, this.camera.getWorldPosition(_worldEye));
+    this.garden.update(dt, _worldEye);
     this.sky.update(dt, _worldEye);
     this.landmarks.update(dt);
     this.ambient.update(dt);
+    this.swarm.update(dt);
+    this.story.update(dt);
     this.water.update(dt);
     this.vfx.update(dt);
     this.plankton.update(dt);
     this.audio.update(dt);
     this.logbook.update(dt);
+    this.board.update(dt);
     this.hud.update(dt);
     this.chart.update(dt);
     this.base.update(dt);
@@ -272,10 +305,11 @@ export class Game {
       if (this.post) this.post.setSize();
     }
 
-    // Aboard, the room is drawn instead of the sea.
+    // Aboard, the room is drawn instead of the sea. Through the door, that is.
     const aboard = this.base.active;
-    const scene = aboard ? this.base.scene : this.scene;
-    const camera = aboard ? this.base.camera : this.camera;
+    const place = aboard ? this.base : this.story.stage || this;
+    const scene = place.scene;
+    const camera = place.camera;
     // Indoor metal and work lamps use the standard LDR path. HDR bloom +
     // multisample resolve can produce black patches on some integrated GPUs.
     if (aboard) {
@@ -316,6 +350,8 @@ export class Game {
 
   /* One fixed-ish step of everything that moves. */
   simulate(dt) {
+    // Behind the door there is no sea for anything to happen in.
+    if (this.mode === "ending") return;
     // Aboard counts as live: the clamps repair and recharge while you walk.
     const live = this.mode === "dive" || this.mode === "station" || this.mode === "base";
     if (live) this.elapsed += dt;
@@ -325,6 +361,7 @@ export class Game {
     const cabinHold = this.base && this.base.area === "cabin" && !this.sub.docked;
     this.sub.update(live && !cabinHold ? dt : 0);
     if (this.mode === "dive") {
+      this.profile.stats.time = (this.profile.stats.time || 0) + dt;
       this.fish.update(dt);
       this.creatures.update(dt);
       this.combat.update(dt);
@@ -439,7 +476,7 @@ export class Game {
     this.profile.stats.fishSold = (this.profile.stats.fishSold || 0) + fish;
     this.addCredits(credits, "market");
 
-    this.bus.emit("economy:sold", { credits, items });
+    this.bus.emit("economy:sold", { credits, items, goods: cargo });
     this.bus.emit("profile:changed", {});
     if (this.audio) this.audio.sfx("sell");
     this.log(`the Hull takes all ${items} and pays ${formatCredits(credits)}. the best of it was ${best.name}.`, "good");
@@ -464,7 +501,7 @@ export class Game {
       this.profile.stats.fishSold = (this.profile.stats.fishSold || 0) + 1;
     }
     this.addCredits(credits, "market");
-    this.bus.emit("economy:sold", { credits, items: 1 });
+    this.bus.emit("economy:sold", { credits, items: 1, goods: [item] });
     this.bus.emit("profile:changed", {});
     if (this.audio) this.audio.sfx("sell");
     this._teachDrydock();
@@ -625,6 +662,7 @@ export class Game {
 
   revive() {
     this.sub.respawn();
+    if (this.board) this.board.home(true);
     this.deadCause = null;
     this.setMode("base");
     this.log("you wake up on the clamps with the lamps already on. the sea keeps the same shape.", "info");
@@ -640,6 +678,7 @@ export class Game {
     this.profile.cargo = [];
     this.sub.cargoFull = false;
     this.sub.respawn();
+    if (this.board) this.board.home(true);
     this.bus.emit("profile:changed", {});
     this.setMode("base");
     this.persist(true);
@@ -680,7 +719,7 @@ export class Game {
     window.removeEventListener("keydown", this._onCabinKey);
 
     if (this.offAnalytics) this.offAnalytics();
-    for (const system of [this.workshop, this.photo, this.base, this.input, this.chart, this.logbook, this.hud, this.audio, this.combat, this.ambient, this.landmarks, this.creatures, this.fish, this.sub, this.plankton, this.vfx, this.world, this.sky, this.water, this.post, this.ecology]) {
+    for (const system of [this.workshop, this.photo, this.base, this.input, this.chart, this.board, this.logbook, this.story, this.hud, this.audio, this.combat, this.swarm, this.ambient, this.landmarks, this.creatures, this.fish, this.sub, this.garden, this.plankton, this.vfx, this.world, this.sky, this.water, this.post, this.ecology]) {
       try {
         if (system && system.dispose) system.dispose();
       } catch (err) {

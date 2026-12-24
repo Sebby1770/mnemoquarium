@@ -11,7 +11,8 @@
  * click, the pad's right trigger or the on-screen button takes the shot:
  * one full-resolution frame, captioned, then a preview to save or share. */
 
-import { HOTKEYS, SITE, zoneForDepth } from "./config.js";
+import { SITE, zoneForDepth } from "./config.js";
+import { actionFor } from "./prefs.js";
 import { formatDepth } from "./util.js";
 import { seaLink, shareOutcome, shareSea } from "./share.js";
 import { track } from "./analytics.js";
@@ -69,7 +70,11 @@ export class PhotoMode {
     bar.id = "photo-bar";
     bar.hidden = true;
     bar.append(el("span", "photo-title", "photo mode"));
-    bar.append(el("span", "photo-help", "look around · Enter or click to take · P to leave"));
+    const help = el("span", "photo-help", "look around · Enter or click to take · ");
+    const key = el("span", null, "P");
+    key.dataset.bound = "photo";
+    help.append(key, " to leave");
+    bar.append(help);
     this.takeBtn = el("button", "photo-btn primary", "Take photo");
     this.takeBtn.type = "button";
     this.leaveBtn = el("button", "photo-btn", "Leave");
@@ -130,7 +135,7 @@ export class PhotoMode {
         if (e.code === "Escape") this.closePreview(false);
         return;
       }
-      if (HOTKEYS.photo.includes(e.code)) {
+      if (actionFor(e.code) === "photo") {
         e.preventDefault();
         this.toggle();
       } else if (this.active && (e.code === "Enter" || e.code === "NumpadEnter")) {
@@ -205,7 +210,35 @@ export class PhotoMode {
     const game = this.game;
     if (!this.active || this.previewing) return;
     game.requestCapture((source) => this._compose(source));
+    // Somebody may have asked for a picture of this.
+    if (game.mode === "dive") game.bus.emit("photo:taken", { subjects: this.subjects() });
     if (game.audio) game.audio.sfx("sonar");
+  }
+
+  /* What is in the picture, by id: in the frame, near enough to tell what it
+     is, and not on the far side of a hill. */
+  subjects() {
+    const { camera, creatures, ambient, world } = this.game;
+    const eye = camera.getWorldPosition(camera.position.clone());
+    const at = eye.clone();
+    const caught = (p, reach) => {
+      if (p.distanceTo(eye) > reach) return false;
+      at.copy(p).project(camera);
+      if (at.z > 1 || Math.abs(at.x) > 0.94 || Math.abs(at.y) > 0.94) return false;
+      for (let t = 0.15; t < 1; t += 0.15) {
+        at.lerpVectors(eye, p, t);
+        if (world.heightAt(at.x, at.z) > at.y) return false;
+      }
+      return true;
+    };
+    const out = new Set();
+    for (const kind of ambient.kinds) {
+      if (kind.animals.some((a) => a.alive && caught(a.position, (kind.spec.clearance ? 60 : 26) + a.scale * 2))) out.add(kind.id);
+    }
+    for (const c of creatures.all) {
+      if (c.alive && !c.buried && caught(c.position, 36 + c.type.length)) out.add(c.type.id);
+    }
+    return [...out];
   }
 
   _compose(source) {

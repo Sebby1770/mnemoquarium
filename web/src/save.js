@@ -204,6 +204,8 @@ function migrateStats(raw) {
     landmarks: migrateLandmarks(src.landmarks),
     // Ambient animals seen, by kind id — each pays its sighting fee once.
     sighted: migrateIds(src.sighted, /^[a-z]{2,16}$/, 32),
+    // Seconds under way, for the last page of the story.
+    time: int(src.time, 0, 0, 1e9),
   };
 }
 
@@ -226,6 +228,42 @@ function migrateLandmarks(raw) {
     seen.add(entry);
   }
   return [...seen];
+}
+
+/* The words. Which have been found and which only heard, by species index, and
+   whether you have been through the door. */
+const MAX_WORDS = 8;
+
+function migrateStory(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  const words = (list) => migrateDiscovered(list).filter((i) => i < MAX_WORDS);
+  return {
+    found: words(src.found),
+    heard: words(src.heard),
+    door: src.door ? 1 : 0,
+  };
+}
+
+/* The slips on the notice board. contracts.js decides whether one still means
+   anything in this sea; this only makes sure it is made of plain numbers. */
+function migrateBoard(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  const word = (v) => (typeof v === "string" && /^[a-z]{2,16}$/.test(v) ? v : "");
+  return {
+    slips: (Array.isArray(src.slips) ? src.slips : []).slice(0, 3).map((s) => (isPlainObject(s) && word(s.kind) ? {
+      kind: word(s.kind),
+      target: Number.isInteger(s.target) ? int(s.target, 0, 0, 255) : word(s.target) || null,
+      need: int(s.need, 1, 1, 5000),
+      mark: int(s.mark, 0, 0, 100000),
+      fee: int(s.fee, 0, 0, 20000),
+      note: int(s.note, 0, 0, 9),
+      taken: s.taken ? 1 : 0,
+      progress: Math.max(0, Math.min(5000, num(s.progress, 0))),
+    } : null)),
+    serial: int(src.serial, 0, 0, 9999999),
+    paid: int(src.paid, 0, 0, 999999),
+    at: int(src.at, 0, 0, 1e9),
+  };
 }
 
 /* The logbook block: what the game has already taught you, and how far along
@@ -301,9 +339,12 @@ export function newProfile(phrase, seed) {
       discovered: [],
       landmarks: [],
       sighted: [],
+      time: 0,
     },
     settings: { sound: false, soundSet: false, volume: 0.35, invertY: false, sensitivity: 1, quality: "auto" },
     log: { taught: [], chain: 0, codex: {} },
+    story: { found: [], heard: [], door: 0 },
+    board: { slips: [], serial: 0, paid: 0, at: 0 },
     updated: now(),
   };
 }
@@ -335,6 +376,8 @@ export function migrate(raw) {
   profile.stats = migrateStats(src.stats);
   profile.settings = migrateSettings(src.settings);
   profile.log = migrateLog(src.log);
+  profile.story = migrateStory(src.story);
+  profile.board = migrateBoard(src.board);
   profile.updated = int(src.updated, 0, 0, Number.MAX_SAFE_INTEGER);
 
   return profile;
@@ -573,5 +616,28 @@ function writeRaw(ls, key, payload) {
     return true;
   } catch (err) {
     return false;
+  }
+}
+
+/* ------------------------------------------------------------ on paper */
+
+/* One sea as a file you can keep. Browsers forget; this is the only copy that
+   survives a cleared cache or a new machine. */
+export function packSea(profile) {
+  const sea = migrate(JSON.parse(JSON.stringify(profile || null)));
+  return sea && sea.phrase ? JSON.stringify({ mnemoquarium: 1, sea }, null, 1) : "";
+}
+
+/* -> a clean profile, or null if it was never one of ours. It goes through the
+   same gate as a save off the disk, so a file can only carry what a save can. */
+export function unpackSea(raw) {
+  if (typeof raw !== "string" || raw.length > 2e6) return null;
+  try {
+    const file = JSON.parse(raw);
+    if (!isPlainObject(file) || file.mnemoquarium !== 1 || !isPlainObject(file.sea)) return null;
+    const sea = migrate(file.sea);
+    return sea && sea.phrase ? sea : null;
+  } catch (err) {
+    return null;
   }
 }

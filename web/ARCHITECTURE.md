@@ -71,6 +71,23 @@ modules disagree the one that broke this file is wrong.
 | `src/goals.js` | agent | `CHAIN, DONE_LINES, FIRST_DESCENT_FEE, currentStep, stepIndex, objectiveFor, verbs, recommendedRefit` — the first-goal chain; every step reads persisted profile state. Also the codex: `STAMPS, STAMP_LABELS, recordCatch, stampsFor, stampCount, codexProgress, deepMark, plateBonus`. No three.js, no DOM |
 | `src/logbook.js` | agent | `Logbook` — `game.logbook`: polls the chain, announces steps (`goal:done`), pays first-descent fees, answers `objective()` for the HUD line, the compass diamond and the Hull's facing |
 | `src/plankton.js` | agent | `Plankton` — `game.plankton`: one `THREE.Points` of bioluminescent cells wrapped round the camera in the vertex shader; `stir(pos)` lights the water near a disturbance |
+| `src/garden.js` | agent | `Garden` — `game.garden`: everything that grows on the floor, streamed in seeded cells round the boat. Also `GARDEN, GARDEN_KINDS, suits, lushness, lightAt` (pure). `stir(pos)` disturbs it; `bloom` 0..1 raises its light; `lightMap` is what glowfloor lays on the seabed |
+| `src/glowfloor.js` | agent | `glowUniforms(garden), patchGlowFloor(material, uniforms, share)` — the garden's light landing on the ground, and the net of living threads below 150 m |
+| `src/sprig.js` | agent | `part, mergeParts, ribbon` — plant geometry with light, bend and shyness painted on every vertex |
+| `src/swarm.js` | agent | `Swarm` — `game.swarm`: schools of hundreds of small fish, one instanced draw each, moved in the vertex shader; `SCHOOLS`. Scenery: they cannot be caught or sold |
+| `src/canopy.js` | agent | `Canopy` — `game.sub.canopy`: the steel round the window, cut to fit wherever the page put the instruments; `windowOutline`, `fractures`, `crackLevel` are pure |
+| `src/scope.js` | agent | `Scope` — `game.hud.scope`: the sonar dial, which remembers the ground a ping touched and hears hunters all the time |
+| `src/ladder.js` | agent | `Ladder` — `game.hud.ladder`: the whole water column down the edge of the glass; `ladderAt(depth)` |
+| `src/seabed.js` | agent | `Seabed` — the shape of the floor as a pure function of the seed: `height(x, z)`, `survey()`, and the one level terrace the door stands on (`level`, `kept`, `clearOf`). No three.js, so tests can walk every sea |
+| `src/words.js` | agent | `WORDS, layOut, answers, advice, coax, nextWord, wordFee, lineFor, phraseParts, phraseSoFar, wrapPhrase` — the lost words: where they fell, what coaxes them out, what the phrase looks like with holes in it. Pure |
+| `src/story.js` | agent | `Story` — `game.story`: words answering pings, sparks gathering into them, the door, and what is saved in `profile.story`. `stage` is the scene to draw while the ending plays |
+| `src/lettering.js` | agent | `Lettering` — a word or a line drawn as a cloud of points that gathers and lets go |
+| `src/door.js` | agent | `Door, DOOR, frameGeometry` — the door on the floor of The Forgetting. Its light is painted, not a light: the light count never changes |
+| `src/passage.js` | agent | `Passage` — what is on the other side: its own scene and camera, drawn in mode "ending". Skippable, and has a still version for reduced motion |
+| `src/contracts.js` | agent | `writeSlip, readable, wording, standing, advance, complete, KINDS, SLOTS` — paid work as plain data: what a slip can ask for, what it pays, and what it makes of an event. Pure |
+| `src/board.js` | agent | `Board` — `game.board`: the three slips up today, the ones you took, and paying for them on the clamps. Listens to the bus; kept in `profile.board` |
+| `src/prefs.js` | agent | `prefs, setPrefs, onPrefs, bind, resetKeys, actionFor, keyFor, keyName, still, dressPage, clean` — what belongs to the player and not to the sea: keys, field of view, size, movement. One slot, `mnemoquarium.prefs.v1`. Anything that listens for a key asks `actionFor(code)`; anything that names one asks `keyFor(action)` or carries `data-bound` |
+| `src/settings.js` | agent | `mountSettings(parent, anchor)` — the rows for all of that, on the pause screen and the menu |
 
 ## The `game` object
 
@@ -232,7 +249,7 @@ export class SeaWorld {
 Owns: seabed heightfield mesh (`SEA.terrainSize` / `SEA.terrainSegments`),
 sea-surface plane seen from below, sun/ambient/hemisphere lights, `THREE.FogExp2`
 whose colour/density lerps between zones, instanced flora (coral on the shelf,
-kelp in the kelp band, tube worms and glowing polyps deeper), scattered rocks,
+kelp in the kelp band; what grows close to the floor is `garden.js`), scattered rocks,
 the station (a lit hull with a docking ring at `SEA.stationPos`), god rays near
 the surface, and the marine-snow particle field that thickens with depth.
 Heightfield shape: shallow reef shelf around the station (~`SEA.shelfDepth`),
@@ -360,9 +377,11 @@ thrust, Shift boosts while battery holds. Pointer lock is requested on click
 while `game.mode === "dive"` and released for panels. Quadratic drag, a small
 buoyancy pull toward neutral, camera shake from `game.vfx.shake`, hull damage on
 terrain contact scaled by impact speed, and continuous pressure damage below
-`stats.pressureRating` (warn first via `sub:pressure`). A first-person cockpit
-frame (a few dark struts and a window rim) sits in front of the camera so the
-player feels boxed in; keep it out of the crosshair.
+`stats.pressureRating` (warn first via `sub:pressure`). The cockpit
+is `canopy.js`: `hud.blocks()` measures the instrument panels in pixels and
+`sub.layoutCockpit()` cuts the window round them, so moving a panel in
+`styles.css` moves the steel behind it. It is drawn first and at the nearest
+depth there is, which means the sea behind the metal is never shaded.
 
 ### `hud.js` + `styles.css`
 ```js
@@ -386,7 +405,7 @@ compass-strip, compass-needle, zone-plate, readout-zone, readout-zone-blurb,
 credit-plate, readout-credits, warnings, gauges, gauge-hull, gauge-battery,
 gauge-cargo (each with .gauge-label/.gauge-track/.gauge-fill/.gauge-value),
 instruments, readout-depth, readout-speed, readout-rating, readout-floor,
-weapon-rack, sonar-note, log, toast, objective, hint-dock, panel-start,
+readout-noise, weapon-rack, scope-dial, scope, ladder, log, toast, objective, hint-dock, panel-start,
 start-form, start-phrase, start-begin, start-continue, start-roster,
 start-reset, panel-station, station-credits, station-tabs, station-market,
 market-summary, btn-sell-all, market-list, station-drydock, shop-list,

@@ -13,6 +13,7 @@
    is stock three.js so it keeps matching whatever world.js does to the scene. */
 
 import * as THREE from "three";
+import { still } from "./prefs.js";
 import { clamp, clamp01, TAU } from "./util.js";
 
 /* Budgets. These are hard ceilings: spawning past them steals the oldest
@@ -443,14 +444,7 @@ export class VFX {
 
     // Someone who asked the browser for less motion should not be thrown
     // around by every torpedo.
-    let reduced = false;
-    try {
-      reduced = typeof matchMedia === "function"
-        && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    } catch (err) {
-      reduced = false;
-    }
-    this.shakeScale = reduced ? 0.25 : 1;
+    this.shakeScale = still() ? 0.25 : 1;
 
     this.group = new THREE.Group();
     this.group.name = "vfx";

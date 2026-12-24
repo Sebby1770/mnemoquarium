@@ -337,7 +337,8 @@ export class PostFX {
     const game = this.game;
     const air = game.sky && game.sky.above;
     const depth = game.sub ? game.sub.depth : 0;
-    const aboard = game.base && game.base.active;
+    // Aboard, or behind the door: somewhere dry.
+    const aboard = (game.base && game.base.active) || !!(game.story && game.story.stage);
     const target = aboard ? GRADE.base : air ? GRADE.air : GRADE[zoneForDepth(depth).id] || GRADE.shelf;
     for (const key of GRADE_KEYS) this.grade[key] = damp(this.grade[key], target[key], 1.6, dt);
     for (let i = 0; i < 3; i += 1) this.grade.tint[i] = damp(this.grade.tint[i], target.tint[i], 1.6, dt);

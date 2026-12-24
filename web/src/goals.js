@@ -2,26 +2,30 @@
  *
  * A new player used to be dropped in a sea four kilometres wide with an
  * objective line that only ever warned or pointed home. This is the chain of
- * first goals, from the first fish to the Twilight Drift. Every step decides
+ * goals, from the first fish to the door at the bottom. Every step decides
  * whether it is done by reading state the save already keeps — fish sold,
- * casings bought, deepest depth, landmarks surveyed — so progress survives a
- * reload without a second copy of it to fall out of step.
+ * casings bought, deepest depth, landmarks surveyed, words found — so progress
+ * survives a reload without a second copy of it to fall out of step.
  *
  * logbook.js watches the bus and asks this module what to say; the HUD, the
  * compass and the Hull only ever read the answer. */
 
 import { bearingOf, compassPoint, formatRange } from "./nav.js";
+import { keyFor } from "./prefs.js";
 
 /* The words for each control, for whatever the player is holding. The HUD and
    the Hull rewrite their hints from this when the input changes. */
 const VERBS = {
-  mouse: { beam: "hold right mouse", fire: "click", dock: "hold E", use: "E", look: "click to look around" },
-  pad: { beam: "hold LT", fire: "RT", dock: "hold d-pad up", use: "A", look: "right stick looks" },
-  touch: { beam: "hold BEAM", fire: "FIRE", dock: "hold DOCK", use: "tap", look: "drag to look" },
+  mouse: { beam: "hold right mouse", fire: "click", dock: "hold E", use: "E", look: "click to look around", ping: "ping (R)", lamps: "lamps out (F)", chart: "the chart (M)" },
+  pad: { beam: "hold LT", fire: "RT", dock: "hold d-pad up", use: "A", look: "right stick looks", ping: "ping (X)", lamps: "lamps out (Y)", chart: "the chart" },
+  touch: { beam: "hold BEAM", fire: "FIRE", dock: "hold DOCK", use: "tap", look: "drag to look", ping: "tap SONAR", lamps: "tap LAMPS to put them out", chart: "the chart" },
 };
 
 export function verbs(input) {
-  return VERBS[input] || VERBS.mouse;
+  if (VERBS[input] && input !== "mouse") return VERBS[input];
+  // The keys may have been moved, so their names are asked for every time.
+  const dock = keyFor("dock");
+  return { ...VERBS.mouse, dock: `hold ${dock}`, use: dock, ping: `ping (${keyFor("sonar")})`, lamps: `lamps out (${keyFor("lights")})`, chart: `the chart (${keyFor("map")})` };
 }
 
 function depthOf(profile) {
@@ -32,18 +36,42 @@ function level(profile, id) {
   return Number(profile && profile.upgrades && profile.upgrades[id]) || 0;
 }
 
+function foundBy(profile) {
+  return (profile && profile.story && profile.story.found) || [];
+}
+
+/* Whether every word lying above `depth` has been found. Where the words fell
+   is a property of the sea and not of the save, so it is passed in; a caller
+   who does not know this sea is told there is nothing left to find in it. */
+function gathered(profile, sea, depth = Infinity) {
+  const found = foundBy(profile);
+  return !sea || sea.words.every((w) => w.depth > depth || found.includes(w.index));
+}
+
 /* The chain. Order matters: the first step that is not done is the goal.
    Band steps use the deepest depth ever reached rather than a flag, so a
-   veteran's old save lands on the right step with no migration at all. */
+   veteran's old save lands on the right step with no migration at all.
+   `sea` is { words: [{ index, depth }] }, from story.js. */
 export const CHAIN = [
   { id: "beam", done: (p) => (p.stats.discovered || []).length > 0 },
   { id: "sell", done: (p) => (p.stats.fishSold || 0) > 0 },
   { id: "casing", done: (p) => level(p, "pressure") >= 1 },
   { id: "kelp", done: (p) => depthOf(p) >= 90 },
+  { id: "word", done: (p, sea) => !sea || foundBy(p).length > 0 },
   { id: "sight", done: (p) => (p.stats.sighted || []).length > 0 },
   { id: "survey", done: (p) => (p.stats.landmarks || []).length > 0 },
   { id: "casing2", done: (p) => level(p, "pressure") >= 2 },
   { id: "twilight", done: (p) => depthOf(p) >= 240 },
+  { id: "words2", done: (p, sea) => gathered(p, sea, 450) },
+  { id: "casing3", done: (p) => level(p, "pressure") >= 3 },
+  { id: "midnight", done: (p) => depthOf(p) >= 520 },
+  { id: "words3", done: (p, sea) => gathered(p, sea, 690) },
+  { id: "casing4", done: (p) => level(p, "pressure") >= 4 },
+  { id: "words4", done: (p, sea) => gathered(p, sea, 1040) },
+  { id: "abyss", done: (p) => depthOf(p) >= 980 },
+  { id: "casing5", done: (p) => level(p, "pressure") >= 5 },
+  { id: "words", done: (p, sea) => gathered(p, sea) },
+  { id: "door", done: (p, sea) => !sea || !!(p.story && p.story.door) },
 ];
 
 /* Lines for the moment a step completes, in the game's voice. */
@@ -56,20 +84,25 @@ export const DONE_LINES = {
   survey: "surveyed. the chart has one less rumour on it.",
   casing2: "a second casing. the light is going to start running out.",
   twilight: "the Twilight Drift. the last of the light, spending itself.",
+  casing3: "a third casing. nothing below here has ever seen the sun.",
+  midnight: "the Midnight Reach. any light down here belongs to something.",
+  casing4: "a fourth casing. the Hull asks you, once, whether you are sure.",
+  abyss: "The Forgetting. where the tank keeps what it could not hold.",
+  casing5: "the last casing there is. it is rated for the floor.",
 };
 
-/* A first descent into the kelp pays a little, because it is the first real
-   goal and it is further than it looks. */
-export const FIRST_DESCENT_FEE = { kelp: 60, twilight: 180 };
+/* A first descent into a band pays a little, because it is a real goal and it
+   is always further than it looks. */
+export const FIRST_DESCENT_FEE = { kelp: 60, twilight: 180, midnight: 420, abyss: 900 };
 
-export function currentStep(profile) {
+export function currentStep(profile, sea) {
   if (!profile || !profile.stats) return CHAIN[0];
-  for (const step of CHAIN) if (!step.done(profile)) return step;
+  for (const step of CHAIN) if (!step.done(profile, sea)) return step;
   return null;
 }
 
-export function stepIndex(profile) {
-  const step = currentStep(profile);
+export function stepIndex(profile, sea) {
+  const step = currentStep(profile, sea);
   return step ? CHAIN.indexOf(step) : CHAIN.length;
 }
 
@@ -84,9 +117,12 @@ function towards(from, to) {
  *
  * ctx = {
  *   profile, input, sub: {x, z, depth}, docked: bool,
- *   station: {x, z}, kelp: {x, z}|null,
+ *   station: {x, z},
+ *   floor: {x, z}|null,           where the next band down starts
  *   rumour: {x, z, name, depth}|null,
- *   casingCost: number|null, casing2Cost: number|null,
+ *   casingCost: number|null,      the next casing up
+ *   word: {x, z, depth, heard, near}|null, found: number, total: number,
+ *   door: {x, z, depth}|null,
  * }
  * -> { id, text, target: {x, z}|null, terminal: "market"|"drydock"|null } | null */
 export function objectiveFor(step, ctx) {
@@ -116,8 +152,11 @@ export function objectiveFor(step, ctx) {
       }
       break;
     case "casing":
-    case "casing2": {
-      const cost = step.id === "casing" ? ctx.casingCost : ctx.casing2Cost;
+    case "casing2":
+    case "casing3":
+    case "casing4":
+    case "casing5": {
+      const cost = ctx.casingCost;
       if (held > 0 && !ctx.docked) {
         out.text = `sell the hold · the Hull bears ${towards(here, ctx.station)}`;
         out.target = ctx.station;
@@ -136,10 +175,56 @@ export function objectiveFor(step, ctx) {
       break;
     }
     case "kelp":
-      out.text = ctx.kelp
-        ? `the Kelp Cathedral starts at 90 m · ${towards(here, ctx.kelp)}`
+      out.text = ctx.floor
+        ? `the Kelp Cathedral starts at 90 m · ${towards(here, ctx.floor)}`
         : "the Kelp Cathedral starts at 90 m — follow the floor down";
-      out.target = ctx.kelp || null;
+      out.target = ctx.floor || null;
+      break;
+    case "twilight":
+      out.text = ctx.floor
+        ? `the Twilight Drift starts at 240 m · ${towards(here, ctx.floor)}`
+        : "the Twilight Drift starts at 240 m — the light gives out there";
+      out.target = ctx.floor || null;
+      break;
+    case "midnight":
+      out.text = ctx.floor
+        ? `the Midnight Reach starts at 520 m · ${towards(here, ctx.floor)}`
+        : "the Midnight Reach starts at 520 m — no light but your own";
+      out.target = ctx.floor || null;
+      break;
+    case "abyss":
+      out.text = ctx.floor
+        ? `The Forgetting starts at 980 m · ${towards(here, ctx.floor)}`
+        : "The Forgetting starts at 980 m — follow the trench down";
+      out.target = ctx.floor || null;
+      break;
+    case "word":
+    case "words":
+    case "words2":
+    case "words3":
+    case "words4": {
+      const count = step.id === "word" ? "" : `${ctx.found || 0} of ${ctx.total || 0} words · `;
+      const w = ctx.word;
+      if (!w) {
+        out.text = `${count}the next one lies below your rating`;
+      } else if (w.heard) {
+        out.text = `${count}a voice bears ${towards(here, w)} · ${Math.round(w.depth)} m down`;
+        out.target = w;
+      } else if (w.near) {
+        out.text = `${count}something out there is saying a word — ${v.ping} and it will answer`;
+      } else {
+        out.text = `${count}too far off to hear the next · try ${towards(here, w)}`;
+        out.target = w;
+      }
+      break;
+    }
+    case "door":
+      if (ctx.door) {
+        out.text = `the door is open · ${towards(here, ctx.door)} · ${Math.round(ctx.door.depth)} m down`;
+        out.target = ctx.door;
+      } else {
+        out.text = "somewhere under you, a door is open";
+      }
       break;
     case "sight":
       out.text = "log a sighting — a turtle, a manta, an octopus, a moon jelly";
@@ -149,16 +234,28 @@ export function objectiveFor(step, ctx) {
         out.text = `a ${String(ctx.rumour.name || "place").toLowerCase()} is rumoured ${towards(here, ctx.rumour)} · ${Math.round(ctx.rumour.depth)} m`;
         out.target = ctx.rumour;
       } else {
-        out.text = "find a landmark — the chart (M) has rumours on it";
+        out.text = `find a landmark — ${v.chart} has rumours on it`;
       }
-      break;
-    case "twilight":
-      out.text = "the Twilight Drift starts at 240 m — the light gives out there";
       break;
     default:
       return null;
   }
   return out;
+}
+
+/* What the line says while a word is close enough to be coaxed. This outranks
+   whatever the goal was: it is happening now, and it will not wait.
+   `asking` is { ask, distance, form, target }, from story.js. */
+export function coaxing(asking, input) {
+  const v = verbs(input);
+  let text = "";
+  switch (asking.ask) {
+    case "closer": text = `something is talking to itself · ${formatRange(asking.distance)} · go to the light`; break;
+    case "lamps": text = `it is shy of the lamps · ${v.lamps}`; break;
+    case "still": text = "it scatters when you hurry · let the boat stop"; break;
+    default: text = asking.form > 0.6 ? "it has nearly got it · hold still" : "listening · hold still, and stay dark";
+  }
+  return { id: "asking", text, target: asking.target || null, terminal: null, urgent: true };
 }
 
 /* The refit to pin at the top of the drydock, with a reason in one line.
