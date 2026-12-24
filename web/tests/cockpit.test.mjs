@@ -6,7 +6,8 @@ import "./browser-modules.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { windowOutline, outwards, fractures, crackLevel } = await import("../src/canopy.js");
+const { Canopy, windowOutline, outwards, fractures, crackLevel } = await import("../src/canopy.js");
+const THREE = await import("three");
 const { dialAt, rangeAt, reliefAt, heard } = await import("../src/scope.js");
 const { ladderAt } = await import("../src/ladder.js");
 const { makeRng } = await import("../src/util.js");
@@ -178,4 +179,26 @@ test("the lamps stop down for a wall in front of them, and only for that", async
     assert.ok(lampPower(range, 12) >= lampPower(range, 6));
   }
   assert.equal(lampPower(34, 9), 34 * 0.85, "the first lamps only notice what is very close");
+});
+
+test("the frame fills the same screen at every field of view, whenever it was cut", () => {
+  const [w, h] = [1280, 720];
+  const canopy = new Canopy({ seed: 77 });
+  const camera = new THREE.PerspectiveCamera(78, w / h, 0.1, 100);
+  // How far up the screen the first point of the glass is drawn, 1 being the top.
+  const drawn = () => {
+    const at = canopy.frame.geometry.attributes.position;
+    return (at.getY(0) * canopy.group.scale.y) / -at.getZ(0) / Math.tan((camera.fov * Math.PI) / 360);
+  };
+  canopy.layout(camera, w, h, plan(w, h));
+  const right = drawn();
+  for (const fov of [100, 62, 91, 78]) {
+    camera.fov = fov;
+    canopy.layout(camera, w, h, plan(w, h));     // the slider, or a pause in a boost
+    assert.ok(Math.abs(drawn() - right) < 1e-6, `at ${fov} degrees it is drawn at ${drawn().toFixed(3)}, not ${right.toFixed(3)}`);
+  }
+  camera.fov = 90;
+  canopy.fit(camera);
+  assert.ok(Math.abs(drawn() - right) < 1e-6, "and while a boost widens the view");
+  canopy.dispose();
 });

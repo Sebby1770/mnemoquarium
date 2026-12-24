@@ -33,6 +33,8 @@ export class Board {
     };
     const state = this.state;
     state.slips = Array.from({ length: SLOTS }, (_, i) => (readable(state.slips[i], this.names) ? state.slips[i] : null));
+    // A board nobody has read yet: its slips are as old as this visit.
+    if (!state.serial) state.at = game.profile.stats.time || 0;
     this.fill();
 
     const on = (name, fn) => game.bus.on(name, fn);
@@ -42,7 +44,7 @@ export class Board {
       on("landmark:found", () => this.tell({ type: "surveyed" })),
       on("photo:taken", (e) => this.tell({ type: "photo", subjects: (e && e.subjects) || [] })),
       on("sub:destroyed", () => this.tell({ type: "lost" })),
-      on("station:dock", () => { this.tell({ type: "home" }); this.settle(); this.turn(); }),
+      on("station:dock", () => this.home()),
     ];
   }
 
@@ -92,13 +94,23 @@ export class Board {
       s.serial += 1;
       s.slips[i] = writeSlip(this.game.seed ?? this.game.profile.seed, s.serial, ctx, s.slips);
     }
-    s.at = this.game.profile.stats.time || 0;
   }
 
-  /* Back from a dive long enough to matter: the slips you left are gone. */
+  /* You are at the Hull again. `lost` if the boat did not bring you: towed, or
+     blown up to the surface. Work that was finished is paid either way. */
+  home(lost = false) {
+    this.tell({ type: lost ? "lost" : "home" });
+    this.settle();
+    this.turn();
+  }
+
+  /* Out long enough to matter, in one dive or several: the slips you left are
+     gone. Only this starts the clock again. */
   turn() {
     const s = this.state;
-    if ((this.game.profile.stats.time || 0) - s.at >= STALE) {
+    const time = this.game.profile.stats.time || 0;
+    if (time - s.at >= STALE) {
+      s.at = time;
       s.slips = s.slips.map((slip) => (slip && slip.taken ? slip : null));
     }
     this.fill();
@@ -119,6 +131,10 @@ export class Board {
   handBack(i) {
     const slip = this.slips[i];
     if (!slip || !slip.taken) return false;
+    if (complete(slip)) {
+      this.settle();
+      return true;
+    }
     this.slips[i] = null;
     this.changed();
     return true;

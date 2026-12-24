@@ -180,3 +180,41 @@ test("the board survives a save, and nonsense in one does not reach it", () => {
   delete old.board;
   assert.equal(port(2, save.migrate(old)).board.slips.length, 3, "a save from before the board gets one");
 });
+
+test("slips nobody takes are changed by many short trips as well as one long one", () => {
+  const game = port();
+  const before = [...game.board.slips];
+  for (let i = 0; i < 5; i += 1) {
+    game.profile.stats.time += 100;
+    home(game);
+  }
+  for (const slip of before) assert.ok(!game.board.slips.includes(slip), "still up after 500 s under way");
+});
+
+test("a finished job is paid however you got home, and a reading only if you brought it", () => {
+  const towed = port(1);
+  hand(towed, { kind: "survey" });
+  swim(towed, 60, 1);
+  towed.bus.emit("landmark:found", {});
+  assert.deepEqual(towed.paid, [], "not out there");
+  towed.sub.docked = true;
+  towed.board.home(true);
+  assert.deepEqual(towed.paid, [100]);
+
+  const surfaced = port(1);
+  const slip = hand(surfaced, { kind: "depth", mark: 200 });
+  swim(surfaced, 210, 5);
+  assert.equal(slip.progress, 0.5);
+  surfaced.sub.docked = true;
+  surfaced.board.home(true);
+  home(surfaced);
+  assert.deepEqual(surfaced.paid, [], "giving up the dive gives up the reading");
+  assert.equal(slip.progress, 0);
+});
+
+test("handing back a finished job takes the money for it", () => {
+  const game = port();
+  hand(game, { kind: "survey" }).progress = 1;
+  game.board.handBack(0);
+  assert.deepEqual(game.paid, [100]);
+});

@@ -35,7 +35,7 @@ import {
 import { bearingOf, compassPoint, formatRange } from "./nav.js";
 import { AMBIENT_KINDS } from "./ambient.js";
 import { Ladder } from "./ladder.js";
-import { actionFor } from "./prefs.js";
+import { actionFor, keyFor } from "./prefs.js";
 import { Scope } from "./scope.js";
 import { keepSea, mountSettings } from "./settings.js";
 import { STAMPS, STAMP_LABELS, codexProgress, deepMark, recommendedRefit, stampsFor } from "./goals.js";
@@ -947,7 +947,8 @@ export class HUD {
       const node = elem("div", "weapon");
       node.dataset.id = w.id;
       node.dataset.active = "0";
-      const key = elem("span", "wpn-key", String(i + 1));
+      const key = elem("span", "wpn-key", keyFor(`weapon${i + 1}`));
+      key.dataset.bound = `weapon${i + 1}`;
       const name = elem("span", "wpn-name", w.name || w.id);
       const ammo = elem("span", "wpn-ammo", "∞");
       const sweep = elem("span", "wpn-cool");

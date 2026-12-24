@@ -662,6 +662,7 @@ export class Game {
 
   revive() {
     this.sub.respawn();
+    if (this.board) this.board.home(true);
     this.deadCause = null;
     this.setMode("base");
     this.log("you wake up on the clamps with the lamps already on. the sea keeps the same shape.", "info");
@@ -677,6 +678,7 @@ export class Game {
     this.profile.cargo = [];
     this.sub.cargoFull = false;
     this.sub.respawn();
+    if (this.board) this.board.home(true);
     this.bus.emit("profile:changed", {});
     this.setMode("base");
     this.persist(true);

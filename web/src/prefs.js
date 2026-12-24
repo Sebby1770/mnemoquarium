@@ -140,13 +140,29 @@ export function learnLayout() {
 
 /* ---------------------------------------------------------------- motion */
 
-export function still() {
-  if (prefs.motion !== "auto") return prefs.motion === "less";
+/* The computer's own switch: asked for once, then listened to. The answer is
+   kept here because Chromium sends no change event to somebody who has read
+   `matches` since the switch was thrown, and the camera asks every frame. */
+let calm = null;
+
+function computerSays() {
+  if (calm !== null) return calm;
+  calm = false;
   try {
-    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const query = matchMedia("(prefers-reduced-motion: reduce)");
+    calm = query.matches;
+    query.addEventListener("change", (e) => {
+      calm = e.matches;
+      for (const fn of listeners) fn(prefs);
+    });
   } catch (err) {
-    return false;
+    void err;   // no such thing here: whatever it said first stands
   }
+  return calm;
+}
+
+export function still() {
+  return prefs.motion === "auto" ? computerSays() : prefs.motion === "less";
 }
 
 /* What the page itself has to know: the size of a rem, whether things may move,

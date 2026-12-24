@@ -464,10 +464,11 @@ export class Canopy {
     if (!camera || !camera.isPerspectiveCamera || !(w > 0) || !(h > 0)) return;
     const plan = { w, h, ...(blocks || {}) };
     const cut = JSON.stringify(plan);
-    this.refTan = Math.tan((camera.fov * Math.PI) / 360);
-    this.metres = (2 * GLASS_Z * this.refTan) / h;     // one pixel, at the glass
     if (cut !== this.cut) {
       this.cut = cut;
+      // The view it is cut for. fit() stretches it to any other.
+      this.refTan = Math.tan((camera.fov * Math.PI) / 360);
+      this.metres = (2 * GLASS_Z * this.refTan) / h;     // one pixel, at the glass
       this.plan = plan;
       const line = windowOutline(plan);
       const out = outwards(line);

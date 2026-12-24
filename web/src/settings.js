@@ -82,7 +82,8 @@ export function mountSettings(parent, anchor = null) {
   const heard = (e) => {
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (!waiting) return;
+    // Still the press that chose the row, held a little long.
+    if (!waiting || e.repeat) return;
     const { id } = waiting;
     if (e.code !== "Escape" && !bindable(e.code)) {
       note.textContent = "That one belongs to the computer. Try another, or Escape to leave it.";

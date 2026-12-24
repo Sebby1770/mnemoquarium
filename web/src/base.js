@@ -22,7 +22,7 @@ import * as THREE from "three";
 import { Cabin } from "./cabin.js";
 import { DockDetail } from "./dock-detail.js";
 import { SUB } from "./config.js";
-import { actionFor } from "./prefs.js";
+import { actionFor, keyFor } from "./prefs.js";
 import { clamp, damp, formatCredits } from "./util.js";
 import { spindle } from "./geo.js";
 import { buildSubModel, fittedParts } from "./submodel.js";
@@ -903,7 +903,10 @@ export class Base {
     if (this.lastPrompt !== label) {
       this.lastPrompt = label;
       this.hudPrompt.hidden = !label;
-      if (label) this.hudPrompt.innerHTML = `<kbd>E</kbd> ${label}`;
+      if (label) {
+        this.hudPrompt.innerHTML = `<kbd data-bound="dock"></kbd> ${label}`;
+        this.hudPrompt.firstElementChild.textContent = keyFor("dock");
+      }
     }
     for (const item of this.items) {
       if (!item.screen) continue;

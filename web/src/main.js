@@ -274,15 +274,24 @@ function renderSeas() {
 /* A sea out of a file. It never lands on top of a run you already have unless
    you say so twice. */
 async function bringBack(file) {
-  const sea = file && file.size < 2e6 ? unpackSea(await file.text()) : null;
+  let text = "";
+  try {
+    if (file && file.size < 2e6) text = await file.text();
+  } catch (err) {
+    say("that file would not open. try it again.");
+    return;
+  }
+  const sea = unpackSea(text);
   if (!sea) {
     say("that is not one of these seas.");
     return;
   }
   const put = () => {
-    saveProfile(sea);
+    const kept = saveProfile(sea);
     selectSea(sea.phrase);
-    say(`"${sea.phrase}" is back, the way you left it.`);
+    say(kept
+      ? `"${sea.phrase}" is back, the way you left it.`
+      : `"${sea.phrase}" is open, but this browser has no room to keep it. hold on to the file.`);
   };
   const mine = loadSea(sea.phrase);
   if (!mine) {
@@ -368,7 +377,10 @@ function init() {
     || (last && last.phrase)
     || SEAS[Math.floor(Math.random() * SEAS.length)];
   selectSea(first);
-  if (fresh && !urlPhrase && els.phrase) els.phrase.focus();
+  if (fresh && !urlPhrase && els.phrase) {
+    if (els.advanced) els.advanced.open = true;   // a box that is folded away cannot be typed in
+    els.phrase.focus();
+  }
 
   // Links that only exist once somebody has filled them in (config.SITE).
   if (SITE.support && els.support) {

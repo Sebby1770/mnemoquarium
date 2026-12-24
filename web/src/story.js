@@ -292,6 +292,7 @@ export class Story {
     sub.battery = sub.batteryMax;
     if (home) {
       sub.respawn();
+      if (game.board) game.board.home();
       game.setMode("base");
       return;
     }
